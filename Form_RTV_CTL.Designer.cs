@@ -243,7 +243,6 @@ namespace VEXI
             // 
             // btn_SetRef_Drive
             // 
-            this.btn_SetRef_Drive.Enabled = false;
             this.btn_SetRef_Drive.Location = new System.Drawing.Point(356, 33);
             this.btn_SetRef_Drive.Margin = new System.Windows.Forms.Padding(4);
             this.btn_SetRef_Drive.Name = "btn_SetRef_Drive";
@@ -605,7 +604,6 @@ namespace VEXI
             // 
             // btn_Dev_StartOn
             // 
-            this.btn_Dev_StartOn.Enabled = false;
             this.btn_Dev_StartOn.Location = new System.Drawing.Point(33, 9);
             this.btn_Dev_StartOn.Margin = new System.Windows.Forms.Padding(4);
             this.btn_Dev_StartOn.Name = "btn_Dev_StartOn";
