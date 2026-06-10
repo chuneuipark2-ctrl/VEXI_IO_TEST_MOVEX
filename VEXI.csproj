@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -75,6 +75,12 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Form1.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Form1.Designer.cs">
+      <DependentUpon>Form1.cs</DependentUpon>
+    </Compile>
     <Compile Include="Form_DevDebugLog.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -298,6 +304,7 @@
       <DependentUpon>Form_Graph.cs</DependentUpon>
     </Compile>
     <Compile Include="ClientApp.cs" />
+    <Compile Include="ClientAssemblyInfo.cs" />
     <Compile Include="Form_IOStructureSet.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -362,7 +369,11 @@
     <Compile Include="uCommClass.cs" />
     <Compile Include="uDefine_Class.cs" />
     <Compile Include="uGlobal_Class.cs" />
+    <Compile Include="uRtvPhysicalIoClass.cs" />
     <Compile Include="uIniFile_Class.cs" />
+    <EmbeddedResource Include="Form1.resx">
+      <DependentUpon>Form1.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Form_DevDebugLog.resx">
       <DependentUpon>Form_DevDebugLog.cs</DependentUpon>
       <SubType>Designer</SubType>

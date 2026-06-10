@@ -19,6 +19,18 @@ namespace VEXI
         private Label[] lbl_DO_Title;
         private Label[] lbl_DO_ST;
 
+        private ComboBox cb_PhyBoardSlot;
+        private int[] phyBoardSlotIndices = new int[] { 0 };
+        private bool physicalIoConfigApplied = false;
+        private bool physicalIoControlsInitialized = false;
+        private bool suppressPhyBoardSlotChanged = false;
+
+        private const int EmsIoSlotsPerPage = 38;
+        private const int EmsIoDigitalInBytes = 10;
+        private const int EmsIoDigitalOutBytes = 10;
+        private const int EmsIoRowHeight = 18;
+        private const int EmsIoRowTop = 5;
+
         public Form_EMSSt()
         {
             InitializeComponent();
@@ -183,6 +195,136 @@ namespace VEXI
                 lbl_OSt_37,
                 lbl_OSt_38
             };
+
+            SetupPhysicalIoControls();
+        }
+
+        private void SetupPhysicalIoControls()
+        {
+            if (physicalIoControlsInitialized)
+                return;
+            physicalIoControlsInitialized = true;
+
+            panel4.Height = 36;
+            panel4.MinimumSize = new Size(703, 36);
+
+            gb_Inputgroup.Visible = false;
+            gb_Outputgroup.Visible = false;
+
+            Label lblPhyBoard = new Label();
+            lblPhyBoard.AutoSize = true;
+            lblPhyBoard.Location = new Point(13, 10);
+            lblPhyBoard.Text = "보드";
+
+            cb_PhyBoardSlot = new ComboBox();
+            cb_PhyBoardSlot.DropDownStyle = ComboBoxStyle.DropDownList;
+            cb_PhyBoardSlot.Location = new Point(52, 6);
+            cb_PhyBoardSlot.Size = new Size(150, 21);
+            cb_PhyBoardSlot.SelectedIndexChanged += PhyBoardSlot_Changed;
+
+            panel4.Controls.Add(lblPhyBoard);
+            panel4.Controls.Add(cb_PhyBoardSlot);
+            lblPhyBoard.BringToFront();
+            cb_PhyBoardSlot.BringToFront();
+        }
+
+        private int GetSelectedPhysicalBoardSlot()
+        {
+            if (cb_PhyBoardSlot == null || phyBoardSlotIndices == null || phyBoardSlotIndices.Length == 0)
+                return 0;
+
+            int idx = cb_PhyBoardSlot.SelectedIndex;
+            if (idx < 0 || idx >= phyBoardSlotIndices.Length)
+                return 0;
+
+            return phyBoardSlotIndices[idx];
+        }
+
+        private void RefreshPhysicalBoardSlotList()
+        {
+            if (cb_PhyBoardSlot == null || form_Main == null)
+                return;
+
+            int prevSlot = GetSelectedPhysicalBoardSlot();
+            bool hasIoConfig = form_Main.COMMDataManager.DevRec.Flag_In_Ems_IOConfig;
+            VEXI_DEFS.EMS_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.ems_REC_IOConfig;
+
+            List<int> slots = new List<int>();
+            slots.Add(RtvPhysicalIoClass.McuSlotIndex);
+            for (int slot = 1; slot <= RtvPhysicalIoClass.MaxEthercatSlotCount; slot++)
+            {
+                if (RtvPhysicalIoClass.IsSlotDisplayable(slot, ref ioConfig, hasIoConfig))
+                    slots.Add(slot);
+            }
+
+            phyBoardSlotIndices = slots.ToArray();
+            cb_PhyBoardSlot.Items.Clear();
+            for (int i = 0; i < phyBoardSlotIndices.Length; i++)
+            {
+                int slot = phyBoardSlotIndices[i];
+                cb_PhyBoardSlot.Items.Add(slot == RtvPhysicalIoClass.McuSlotIndex
+                    ? "MCU"
+                    : string.Format("EC#{0}", slot));
+            }
+
+            int newIndex = 0;
+            for (int i = 0; i < phyBoardSlotIndices.Length; i++)
+            {
+                if (phyBoardSlotIndices[i] == prevSlot)
+                {
+                    newIndex = i;
+                    break;
+                }
+            }
+
+            suppressPhyBoardSlotChanged = true;
+            try
+            {
+                if (cb_PhyBoardSlot.Items.Count > 0)
+                    cb_PhyBoardSlot.SelectedIndex = newIndex;
+            }
+            finally
+            {
+                suppressPhyBoardSlotChanged = false;
+            }
+        }
+
+        private void ApplyPhysicalIoConfigWhenReady()
+        {
+            if (form_Main == null || physicalIoConfigApplied)
+                return;
+
+            if (!form_Main.COMMDataManager.DevRec.Flag_In_Ems_IOConfig)
+                return;
+
+            physicalIoConfigApplied = true;
+            RefreshPhysicalBoardSlotList();
+        }
+
+        public void ResetPhysicalIoConfig()
+        {
+            physicalIoConfigApplied = false;
+            RefreshPhysicalBoardSlotList();
+        }
+
+        private void PhyBoardSlot_Changed(object sender, EventArgs e)
+        {
+            if (suppressPhyBoardSlotChanged)
+                return;
+
+            Display_Sub_DIO();
+        }
+
+        private void RequestEmsIoConfigIfNeeded()
+        {
+            if (form_Main == null)
+                return;
+            if (form_Main.COMMDataManager.DevRec.Flag_In_Ems_IOConfig)
+                return;
+
+            form_Main.COMMDataManager.ADD_TxUserZeroData(
+                ConstClass.TYPE_02, 0x00, ConstClass.CMD1_01, ConstClass.CMD2_23,
+                (ushort)Marshal.SizeOf(typeof(VEXI_DEFS.TDEV_REC_IOConfigReq)));
         }
 
         #region 컴포넌트 이벤트
@@ -196,7 +338,10 @@ namespace VEXI
             {
                 form_Main = (Form_Main)this.Owner;
             }
+            SetupPhysicalIoControls();
+            RefreshPhysicalBoardSlotList();
             Display_DevSt();
+            RequestEmsIoConfigIfNeeded();
         }
 
         private void btnBarCodeErrCountInit_Click(object sender, EventArgs e)
@@ -1367,239 +1512,292 @@ namespace VEXI
             lbl_TaskJobNumber.Text = "";
 
         }
+        private static bool TryGetIoMapFromTable(string[,] ioNames, int signalIndex, out byte byteIndex, out byte bitIndex, out bool invert)
+        {
+            byteIndex = 0;
+            bitIndex = 0;
+            invert = false;
+
+            if (signalIndex < 0 || signalIndex >= ioNames.GetLength(0))
+                return false;
+
+            int wordIndex = Global_Class.UTIL_StrToIntDef(ioNames[signalIndex, 1], 0);
+            int bitInWord = Global_Class.UTIL_StrToIntDef(ioNames[signalIndex, 2], 0);
+            int globalBit = wordIndex * 32 + bitInWord;
+            byteIndex = (byte)(globalBit / 8);
+            bitIndex = (byte)(globalBit % 8);
+            invert = ioNames[signalIndex, 3] != "0";
+            return true;
+        }
+
+        private void SetPhysicalIoRowVisible(int slotIndex, bool visible)
+        {
+            if (slotIndex < 0 || slotIndex >= EmsIoSlotsPerPage)
+                return;
+
+            lbl_DI_Title[slotIndex].Visible = visible;
+            lbl_DI_ST[slotIndex].Visible = visible;
+            lbl_DO_Title[slotIndex].Visible = visible;
+            lbl_DO_ST[slotIndex].Visible = visible;
+        }
+
+        private void SetPhysicalIoDiColumnVisible(int slotIndex, bool visible)
+        {
+            if (slotIndex < 0 || slotIndex >= EmsIoSlotsPerPage)
+                return;
+
+            lbl_DI_Title[slotIndex].Visible = visible;
+            lbl_DI_ST[slotIndex].Visible = visible;
+        }
+
+        private void SetPhysicalIoDoColumnVisible(int slotIndex, bool visible)
+        {
+            if (slotIndex < 0 || slotIndex >= EmsIoSlotsPerPage)
+                return;
+
+            lbl_DO_Title[slotIndex].Visible = visible;
+            lbl_DO_ST[slotIndex].Visible = visible;
+        }
+
+        private void AdjustPhysicalIoPanelHeight(int visibleRowCount)
+        {
+            if (panel5 == null)
+                return;
+
+            if (visibleRowCount < 1)
+            {
+                panel5.MinimumSize = new Size(703, EmsIoRowTop + 8);
+                return;
+            }
+
+            int height = EmsIoRowTop + visibleRowCount * EmsIoRowHeight + 8;
+            panel5.MinimumSize = new Size(703, height);
+        }
+
+        private void ClearDiSlot(int slotIndex)
+        {
+            lbl_DI_Title[slotIndex].BackColor = Color.Gray;
+            lbl_DI_Title[slotIndex].Text = "";
+            lbl_DI_ST[slotIndex].BackColor = Color.Gray;
+            lbl_DI_ST[slotIndex].Text = "";
+        }
+
+        private void ClearDoSlot(int slotIndex)
+        {
+            lbl_DO_Title[slotIndex].BackColor = Color.Gray;
+            lbl_DO_Title[slotIndex].Text = "";
+            lbl_DO_ST[slotIndex].BackColor = Color.Gray;
+            lbl_DO_ST[slotIndex].Text = "";
+        }
+
+        private void SetDiSlotOnOff(int slotIndex, bool on)
+        {
+            if (on)
+            {
+                lbl_DI_ST[slotIndex].BackColor = Color.Yellow;
+                lbl_DI_ST[slotIndex].Text = "ON";
+            }
+            else
+            {
+                lbl_DI_ST[slotIndex].BackColor = Color.Silver;
+                lbl_DI_ST[slotIndex].Text = "OFF";
+            }
+        }
+
+        private void SetDoSlotOnOff(int slotIndex, bool on)
+        {
+            if (on)
+            {
+                lbl_DO_ST[slotIndex].BackColor = Color.Yellow;
+                lbl_DO_ST[slotIndex].Text = "ON";
+            }
+            else
+            {
+                lbl_DO_ST[slotIndex].BackColor = Color.Silver;
+                lbl_DO_ST[slotIndex].Text = "OFF";
+            }
+        }
+
+        private void SetDiSlotUnused(int slotIndex, string title)
+        {
+            lbl_DI_Title[slotIndex].BackColor = Color.DarkGray;
+            lbl_DI_Title[slotIndex].Text = title;
+            lbl_DI_ST[slotIndex].BackColor = Color.Gray;
+            lbl_DI_ST[slotIndex].Text = "미사용";
+        }
+
+        private void SetDoSlotUnused(int slotIndex, string title)
+        {
+            lbl_DO_Title[slotIndex].BackColor = Color.DarkGray;
+            lbl_DO_Title[slotIndex].Text = title;
+            lbl_DO_ST[slotIndex].BackColor = Color.Gray;
+            lbl_DO_ST[slotIndex].Text = "미사용";
+        }
+
+        private unsafe void UpdatePhysicalDiSlot(
+            int slotIndex,
+            int slotBoardIndex,
+            int pinIndex,
+            int pinCount,
+            ref VEXI_DEFS.EMS_IOConfig ioConfig,
+            bool hasIoConfig,
+            VEXI_DEFS.TEMS_StatusRes* DevSt)
+        {
+            string pinTitle = RtvPhysicalIoClass.FormatPhysicalPinTitle(slotBoardIndex, pinIndex, true);
+
+            if (pinIndex >= pinCount)
+                return;
+
+            if (!hasIoConfig)
+            {
+                SetDiSlotUnused(slotIndex, pinTitle);
+                return;
+            }
+
+            if (!RtvPhysicalIoClass.TryFindMappedDiSignal(slotBoardIndex, pinIndex, ref ioConfig, out int signalIndex, out string signalName))
+            {
+                SetDiSlotUnused(slotIndex, pinTitle);
+                return;
+            }
+
+            lbl_DI_Title[slotIndex].BackColor = SystemColors.Highlight;
+            lbl_DI_Title[slotIndex].Text = string.Format("{0} {1}", pinTitle, signalName);
+
+            if (!TryGetIoMapFromTable(ConstClass.EMS_DI_Names, signalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+            {
+                lbl_DI_ST[slotIndex].BackColor = Color.Gray;
+                lbl_DI_ST[slotIndex].Text = "미사용";
+                return;
+            }
+
+            if (byteIndex >= EmsIoDigitalInBytes)
+            {
+                lbl_DI_ST[slotIndex].BackColor = Color.Gray;
+                lbl_DI_ST[slotIndex].Text = "미사용";
+                return;
+            }
+
+            bool on = Global_Class.BitStatus(DevSt->IO_Digital_IN[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+            SetDiSlotOnOff(slotIndex, on);
+        }
+
+        private unsafe void UpdatePhysicalDoSlot(
+            int slotIndex,
+            int slotBoardIndex,
+            int pinIndex,
+            int pinCount,
+            ref VEXI_DEFS.EMS_IOConfig ioConfig,
+            bool hasIoConfig,
+            VEXI_DEFS.TEMS_StatusRes* DevSt)
+        {
+            string pinTitle = RtvPhysicalIoClass.FormatPhysicalPinTitle(slotBoardIndex, pinIndex, false);
+
+            if (pinIndex >= pinCount)
+                return;
+
+            if (!hasIoConfig)
+            {
+                SetDoSlotUnused(slotIndex, pinTitle);
+                return;
+            }
+
+            if (!RtvPhysicalIoClass.TryFindMappedDoSignal(slotBoardIndex, pinIndex, ref ioConfig, out int signalIndex, out string signalName, out bool isSecondTable))
+            {
+                SetDoSlotUnused(slotIndex, pinTitle);
+                return;
+            }
+
+            lbl_DO_Title[slotIndex].BackColor = Color.DarkOliveGreen;
+            lbl_DO_Title[slotIndex].Text = string.Format("{0} {1}", pinTitle, signalName);
+
+            if (!TryGetIoMapFromTable(ConstClass.EMS_DO_Names, signalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+            {
+                lbl_DO_ST[slotIndex].BackColor = Color.Gray;
+                lbl_DO_ST[slotIndex].Text = "미사용";
+                return;
+            }
+
+            if (byteIndex >= EmsIoDigitalOutBytes)
+            {
+                lbl_DO_ST[slotIndex].BackColor = Color.Gray;
+                lbl_DO_ST[slotIndex].Text = "미사용";
+                return;
+            }
+
+            bool on = Global_Class.BitStatus(DevSt->IO_Digital_OUT[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+            SetDoSlotOnOff(slotIndex, on);
+        }
+
+        private unsafe void Display_Physical_DIO(VEXI_DEFS.TEMS_StatusRes* DevSt)
+        {
+            if (form_Main?.COMMDataManager == null)
+                return;
+
+            ApplyPhysicalIoConfigWhenReady();
+
+            int slotBoardIndex = GetSelectedPhysicalBoardSlot();
+            bool hasIoConfig = form_Main.COMMDataManager.DevRec.Flag_In_Ems_IOConfig;
+            VEXI_DEFS.EMS_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.ems_REC_IOConfig;
+            byte boardType = RtvPhysicalIoClass.GetEffectiveBoardType(slotBoardIndex, ref ioConfig, hasIoConfig);
+            RtvPhysicalIoClass.ResolvePhysicalPinCounts(slotBoardIndex, boardType, out int inPinCount, out int outPinCount);
+            int visibleRows = Math.Max(inPinCount, outPinCount);
+            if (visibleRows > EmsIoSlotsPerPage)
+                visibleRows = EmsIoSlotsPerPage;
+
+            AdjustPhysicalIoPanelHeight(visibleRows);
+
+            for (int slot = 0; slot < EmsIoSlotsPerPage; slot++)
+            {
+                if (slot >= visibleRows)
+                {
+                    SetPhysicalIoRowVisible(slot, false);
+                    continue;
+                }
+
+                SetPhysicalIoRowVisible(slot, true);
+
+                if (inPinCount > 0 && slot < inPinCount)
+                {
+                    SetPhysicalIoDiColumnVisible(slot, true);
+                    UpdatePhysicalDiSlot(slot, slotBoardIndex, slot, inPinCount, ref ioConfig, hasIoConfig, DevSt);
+                }
+                else
+                {
+                    ClearDiSlot(slot);
+                    SetPhysicalIoDiColumnVisible(slot, false);
+                }
+
+                if (outPinCount > 0 && slot < outPinCount)
+                {
+                    SetPhysicalIoDoColumnVisible(slot, true);
+                    UpdatePhysicalDoSlot(slot, slotBoardIndex, slot, outPinCount, ref ioConfig, hasIoConfig, DevSt);
+                }
+                else
+                {
+                    ClearDoSlot(slot);
+                    SetPhysicalIoDoColumnVisible(slot, false);
+                }
+            }
+        }
+
         private unsafe void Display_Sub_DIO()
         {
-            byte SelectDIindex = 0;
-            byte SelectDOindex = 0;
-            byte Loop;
-            byte ByteIndex, BitIndex;
+            if (form_Main?.COMMDataManager == null)
+                return;
 
-            fixed (VEXI_DEFS.TEMS_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.ems_REC_EMSSt)
+            try
             {
-                //Flag_In_XXXX 는 해당 데이터가 수신된 적이 있는지에 대한 변수임
-                //if (form_Main.COMMDataManager.DevRec.Flag_In_DevStatus) //호출하는데서 체크하는 걸로 수정함
+                fixed (VEXI_DEFS.TEMS_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.ems_REC_EMSSt)
                 {
-                    //I/O
-                    if (rb_DIO_DigitalIn_1.Checked) SelectDIindex = 1;
-                    if (rb_DIO_DigitalIn_2.Checked) SelectDIindex = 2;
-                    if (rb_DIO_DigitalOut_1.Checked) SelectDOindex = 4;
-                    if (rb_DIO_DigitalOut_2.Checked) SelectDOindex = 5;
-
-
-                    switch (SelectDIindex)
-                    {
-                        case 1:
-                            for (Loop = 1; Loop <= 38; Loop++)
-                            {
-                                if (Loop > ConstClass.EMS_DI_Names.GetLength(0))
-                                {
-                                    lbl_DI_Title[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DI_Title[Loop - 1].Text = "";
-
-                                    lbl_DI_ST[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DI_ST[Loop - 1].Text = "";
-                                }
-                                else
-                                {
-                                    lbl_DI_Title[Loop - 1].BackColor = System.Drawing.SystemColors.Highlight;
-                                    lbl_DI_Title[Loop - 1].Text = ConstClass.EMS_DI_Names[Loop - 1, 0];
-                                }
-                            }
-                            break;
-                        case 2:
-                            for (Loop = 39; Loop <= 76; Loop++)
-                            {
-                                if (Loop > ConstClass.EMS_DI_Names.GetLength(0))
-                                {
-                                    lbl_DI_Title[Loop - 39].BackColor = Color.Gray;
-                                    lbl_DI_Title[Loop - 39].Text = "";
-
-                                    lbl_DI_ST[Loop - 39].BackColor = Color.Gray;
-                                    lbl_DI_ST[Loop - 39].Text = "";
-                                }
-                                else
-                                {
-                                    lbl_DI_Title[Loop - 39].BackColor = System.Drawing.SystemColors.Highlight;
-                                    lbl_DI_Title[Loop - 39].Text = ConstClass.EMS_DI_Names[Loop - 1, 0];
-                                }
-                            }
-                            break;
-                            //case 3:
-                            //    for (Loop = 77; Loop <= 114; Loop++)
-                            //    {
-                            //        if (Loop > ConstClass.EMS_DI_Names.GetLength(0))
-                            //        {
-                            //            lbl_DI_Title[Loop - 77].BackColor = Color.Gray;
-                            //            lbl_DI_Title[Loop - 77].Text = "";
-
-                            //            lbl_DI_ST[Loop - 77].BackColor = Color.Gray;
-                            //            lbl_DI_ST[Loop - 77].Text = "";
-                            //        }
-                            //        else
-                            //        {
-                            //            lbl_DI_Title[Loop - 77].BackColor = System.Drawing.SystemColors.Highlight;
-                            //            lbl_DI_Title[Loop - 77].Text = ConstClass.EMS_DI_Names[Loop - 1, 0];
-                            //        }
-                            //    }
-                            //    break;
-                    }
-                    switch (SelectDOindex)
-                    {
-
-                        case 4:
-                            for (Loop = 1; Loop <= 38; Loop++)
-                            {
-                                if (Loop > ConstClass.EMS_DO_Names.GetLength(0))
-                                {
-                                    lbl_DO_Title[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DO_Title[Loop - 1].Text = "";
-
-                                    lbl_DO_ST[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DO_ST[Loop - 1].Text = "";
-                                } else
-                                {
-                                    lbl_DO_Title[Loop - 1].BackColor = Color.DarkOliveGreen;
-                                    lbl_DO_Title[Loop - 1].Text = ConstClass.EMS_DO_Names[Loop - 1, 0];
-                                }
-                            }
-                            break;
-                        case 5:
-                            for (Loop = 39; Loop <= 76; Loop++)
-                            {
-                                if (Loop > ConstClass.EMS_DO_Names.GetLength(0))
-                                {
-                                    lbl_DO_Title[Loop - 39].BackColor = Color.Gray;
-                                    lbl_DO_Title[Loop - 39].Text = "";
-
-                                    lbl_DO_ST[Loop - 39].BackColor = Color.Gray;
-                                    lbl_DO_ST[Loop - 39].Text = "";
-                                }
-                                else
-                                {
-                                    lbl_DO_Title[Loop - 39].BackColor = Color.DarkOliveGreen;
-                                    lbl_DO_Title[Loop - 39].Text = ConstClass.EMS_DO_Names[Loop - 1, 0];
-                                }
-                            }
-                            break;
-                    }
-
-
-                    switch (SelectDIindex)
-                    {
-                        case 1:
-                            for (Loop = 1; Loop <= 38; Loop++)
-                            {
-                                ByteIndex = (byte)((Loop - 1) / 8);
-                                BitIndex = (byte)((Loop - 1) % 8);
-
-                                if (Loop <= ConstClass.EMS_DI_Names.GetLength(0))
-                                {
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_IN[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DI_ST[Loop - 1].BackColor = Color.Yellow;
-                                        lbl_DI_ST[Loop - 1].Text = "ON";
-                                    }
-                                    else
-                                    {
-                                        lbl_DI_ST[Loop - 1].BackColor = Color.Silver;
-                                        lbl_DI_ST[Loop - 1].Text = "OFF";
-                                    }
-                                }
-
-                            }
-                            break;
-                        case 2:
-                            for (Loop = 39; Loop <= 76; Loop++)
-                            {
-                                ByteIndex = (byte)((Loop - 1) / 8);
-                                BitIndex = (byte)((Loop - 1) % 8);
-
-                                if (Loop <= ConstClass.EMS_DI_Names.GetLength(0))
-                                {
-
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_IN[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DI_ST[Loop - 39].BackColor = Color.Yellow;
-                                        lbl_DI_ST[Loop - 39].Text = "ON";
-                                    }
-                                    else
-                                    {
-                                        lbl_DI_ST[Loop - 39].BackColor = Color.Silver;
-                                        lbl_DI_ST[Loop - 39].Text = "OFF";
-                                    }
-                                }
-                            }
-                            break;
-                            //case 3:
-                            //    for (Loop = 77; Loop <= 114; Loop++)
-                            //    {
-                            //        ByteIndex = (byte)((Loop - 1) / 8);
-                            //        BitIndex = (byte)((Loop - 1) % 8);
-
-                            //        if (Loop <= ConstClass.EMS_DI_Names.GetLength(0))
-                            //        {
-
-                            //            if (Global_Class.BitStatus(DevSt->IO_Digital_IN[ByteIndex], BitIndex))
-                            //            {
-                            //                lbl_DI_ST[Loop - 77].BackColor = Color.Yellow;
-                            //                lbl_DI_ST[Loop - 77].Text = "ON";
-                            //            }
-                            //            else
-                            //            {
-                            //                lbl_DI_ST[Loop - 77].BackColor = Color.Silver;
-                            //                lbl_DI_ST[Loop - 77].Text = "OFF";
-                            //            }
-                            //        }
-                            //    }
-                            //    break;
-                    }
-                    switch (SelectDOindex)
-                    {
-                        case 4:
-                            for (Loop = 1; Loop <= 38; Loop++)
-                            {
-                                ByteIndex = (byte)((Loop - 1) / 8);
-                                BitIndex = (byte)((Loop - 1) % 8);
-
-                                if (Loop <= ConstClass.EMS_DO_Names.GetLength(0))
-                                {
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DO_ST[Loop - 1].BackColor = Color.Yellow;
-                                        lbl_DO_ST[Loop - 1].Text = "ON";
-                                    }
-                                    else
-                                    {
-                                        lbl_DO_ST[Loop - 1].BackColor = Color.Silver;
-                                        lbl_DO_ST[Loop - 1].Text = "OFF";
-                                    }
-                                }
-                            }
-                            break;
-                        case 5:
-                            for (Loop = 39; Loop <= 76; Loop++)
-                            {
-                                ByteIndex = (byte)((Loop - 1) / 8);
-                                BitIndex = (byte)((Loop - 1) % 8);
-
-
-                                if (Loop <= ConstClass.EMS_DO_Names.GetLength(0))
-                                {
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DO_ST[Loop - 39].BackColor = Color.Yellow;
-                                        lbl_DO_ST[Loop - 39].Text = "ON";
-                                    }
-                                    else
-                                    {
-                                        lbl_DO_ST[Loop - 39].BackColor = Color.Silver;
-                                        lbl_DO_ST[Loop - 39].Text = "OFF";
-                                    }
-                                }
-                            }
-                            break;
-                    }
+                    Display_Physical_DIO(DevSt);
                 }
+            }
+            catch (Exception)
+            {
             }
         }
 
@@ -2292,7 +2490,9 @@ namespace VEXI
 
         public unsafe void Display_DevSt()
         {
-            //if (true)
+            if (form_Main?.COMMDataManager == null)
+                return;
+
             if ((form_Main.COMMDataManager.DevRec.Flag_In_DevStatus) && (form_Main.COMMDataManager.CommSt != 0))
             {
                 Display_EMS_BasicSt();

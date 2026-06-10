@@ -7,6 +7,7 @@ using System.Net;
 using System.Runtime.InteropServices;   //DllImport
 using System.Threading;
 using System.Windows.Forms;
+using System.Drawing.Text;
 
 namespace VEXI
 {
@@ -15,6 +16,61 @@ namespace VEXI
         #region variable
         private string WCIP;
         private string CONFIG_FILE;
+        private bool IsDirectUdpConnect = false;
+        private bool IsSrmUdpTestOnly()
+        {
+            if (ClientApp.IsDeviceTypeLocked)
+                return ClientApp.FixedDeviceType == ConstClass.TYPE_SRM;
+
+            return COMMDataManager.SelectDestDevType == ConstClass.TYPE_SRM;
+        }
+
+        private ushort GetRemoteUdpPortForSelectedDevice()
+        {
+            if (COMMDataManager.SelectDestDevType == ConstClass.TYPE_RTV ||
+                COMMDataManager.SelectDestDevType == ConstClass.TYPE_EMS)
+            {
+                return ConstClass.WIFIConnect_PORT;
+            }
+
+            return ConstClass.MCUConnect_PORT;
+        }
+
+        private void ApplyDeviceCommunicationUi()
+        {
+            bool srmTestOnly = IsSrmUdpTestOnly();
+            bool rtvOrEms = COMMDataManager.SelectDestDevType == ConstClass.TYPE_RTV ||
+                            COMMDataManager.SelectDestDevType == ConstClass.TYPE_EMS;
+
+            if (srmTestOnly)
+            {
+                pnUDPConnectType.Visible = true;
+                label1.Visible = true;
+                txtDevIP.Visible = true;
+                btnUdpConnect.Visible = true;
+                label4.Visible = false;
+                rb_2Connect.Visible = false;
+                rb_5Connect.Visible = false;
+                btnCommOpen.Visible = false;
+            }
+            else if (rtvOrEms)
+            {
+                pnUDPConnectType.Visible = true;
+                label1.Visible = true;
+                txtDevIP.Visible = true;
+                btnUdpConnect.Visible = true;
+                label4.Visible = true;
+                rb_2Connect.Visible = true;
+                rb_5Connect.Visible = true;
+                btnCommOpen.Visible = true;
+            }
+            else
+            {
+                pnUDPConnectType.Visible = false;
+                btnCommOpen.Visible = true;
+            }
+        }
+
         public bool IsAdmin = false;
         public bool IsPGInit = false;
         private DateTime AdminLoginView;
@@ -82,6 +138,7 @@ namespace VEXI
 
         private byte DebugValue_1;
         #endregion
+        public int TempCount = 0;
 
         public Form_Main()
         {
@@ -145,7 +202,11 @@ namespace VEXI
             ApplyFixedClientCommunicationUi();
 
             // INI에 IP·장치가 있으면 시작 시 UDP 오픈(조그/폴링이 CommSt!=0을 요구). 실패해도 무시.
-            TryConnectUdpFromCurrentSettings(false);
+            // SRM은 무선 없음 — TEST_UDP(IP 직접입력)만 사용.
+            if (IsSrmUdpTestOnly())
+                ConnectDirectUdp(false);
+            else
+                TryConnectUdpFromCurrentSettings(false);
 
             //UDP 통신 Thread 1개 생성
             Create_Thread(1);
@@ -182,6 +243,7 @@ namespace VEXI
 
         private void btnCommClose_Click(object sender, EventArgs e)
         {
+            IsDirectUdpConnect = false;
             COMMDataManager.StopComm();
 
             Display_CommSt();
@@ -694,9 +756,8 @@ namespace VEXI
 
         private void MenuItem_basicSt_Click(object sender, EventArgs e)
         {
-            if ((COMMDataManager.RX_DestDevType != ConstClass.TYPE_SRM) &&
-                (COMMDataManager.RX_DestDevType != ConstClass.TYPE_RTV) &&
-                (COMMDataManager.RX_DestDevType != ConstClass.TYPE_EMS)) return;
+            if (!IsKnownUiDeviceType(GetUiDeviceType()))
+                return;
 
             //장치 기본상태 창 열기(MDI)
             if (this.ActiveMdiChild != null)
@@ -821,7 +882,7 @@ namespace VEXI
 
         private void ToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            switch (COMMDataManager.RX_DestDevType)
+            switch (GetUiDeviceType())
             {
                 case ConstClass.TYPE_SRM:
                     form_SRM_CTL = ShowActiveSingleForm(form_SRM_CTL, typeof(Form_SRM_CTL)) as Form_SRM_CTL;
@@ -1007,8 +1068,11 @@ namespace VEXI
 
         private void menu_DevSt_Click(object sender, EventArgs e)
         {
-            //수신된 장치 타입에 따라 해당하는 장치의 상태창을 열어준다
-            switch (COMMDataManager.RX_DestDevType)
+            byte uiDevType = GetUiDeviceType();
+            if (!IsKnownUiDeviceType(uiDevType))
+                return;
+
+            switch (uiDevType)
             {
                 case ConstClass.TYPE_SRM:
                     if (this.ActiveMdiChild != null)
@@ -1057,6 +1121,11 @@ namespace VEXI
         /// <summary>INI·UI의 WCIP로 UDP 오픈. 이미 열려 있으면 true. showErrors false면 검증 실패 시 메시지 없이 false.</summary>
         private bool TryConnectUdpFromCurrentSettings(bool showErrors)
         {
+            if (IsSrmUdpTestOnly())
+                return ConnectDirectUdp(showErrors);
+
+            IsDirectUdpConnect = false;
+
             if (COMMDataManager.CommSt != 0)
             {
                 return true;
@@ -1094,18 +1163,63 @@ namespace VEXI
                 return false;
             }
 
-            if (pnUDPConnectType.Visible)
-            {
-                COMMDataManager.RemotePort = ConstClass.WIFIConnect_PORT;
-            }
-            else
-            {
-                COMMDataManager.RemotePort = ConstClass.MCUConnect_PORT;
-            }
+            COMMDataManager.RemotePort = GetRemoteUdpPortForSelectedDevice();
 
             COMMDataManager.SetCommMode(ConstClass.COMM_UDP, "", targetIp, 8000);
             Display_CommSt();
             return true;
+        }
+
+        /// <summary>TextBox IP로 직접 UDP 연결(WiFi AP/EP 경로와 분리).</summary>
+        private bool ConnectDirectUdp(bool showErrors)
+        {
+            string targetIp = txtDevIP.Text.Trim();
+            WCIP = targetIp;
+
+            IPAddress devIp;
+            const string caption = "Warnning";
+            const MessageBoxButtons buttons = MessageBoxButtons.OK;
+
+            if (targetIp == "")
+            {
+                if (showErrors)
+                {
+                    MessageBox.Show(this, "IP를 설정하여야 합니다", caption, buttons, MessageBoxIcon.Warning);
+                }
+                return false;
+            }
+
+            if (!Global_Class.UTIL_IsValid_IP(targetIp, out devIp))
+            {
+                if (showErrors)
+                {
+                    MessageBox.Show(this, "IP를 설정하여야 합니다", caption, buttons, MessageBoxIcon.Warning);
+                }
+                return false;
+            }
+
+            if (COMMDataManager.CommSt != 0)
+            {
+                COMMDataManager.StopComm();
+            }
+
+            IsDirectUdpConnect = true;
+
+            COMMDataManager.RemotePort = GetRemoteUdpPortForSelectedDevice();
+
+            COMMDataManager.SetCommMode(ConstClass.COMM_UDP, "", targetIp, 8000);
+            Display_CommSt();
+            return true;
+        }
+
+        private void btnUdpConnect_Click(object sender, EventArgs e)
+        {
+            if (!ConnectDirectUdp(true))
+            {
+                return;
+            }
+
+            SaveSystemConfig();
         }
 
         private void btnCommOpen_Click(object sender, EventArgs e)
@@ -1153,6 +1267,14 @@ namespace VEXI
                 pnCommSetting.Enabled = true;
 
                 pnQuickCtrl.Visible = false;
+            }
+            else if (IsDirectUdpConnect)
+            {
+                // TEST_UDP 직접연결: IP 재입력·재연결 가능하게 패널 유지
+                pnCommSetting.BackColor = System.Drawing.Color.White;
+                pnCommSetting.Enabled = true;
+
+                pnQuickCtrl.Visible = true;
             }
             else
             {
@@ -1519,6 +1641,8 @@ namespace VEXI
                                     }
                                 }
 
+                                StoreDevRecSrmIoConfig(PaketObj.GetDataBytes());
+
                                 if (form_IOStructureSet != null)
                                 {
                                     if (!form_IOStructureSet.IsDisposed)
@@ -1528,7 +1652,8 @@ namespace VEXI
                                 }
                                 break;
                             case ConstClass.TYPE_RTV:
-                                
+                                StoreDevRecRtvIoConfig(PaketObj.GetDataBytes());
+
                                 if (form_RTVTotal != null)
                                 {
                                     if (!form_RTVTotal.IsDisposed)
@@ -1566,6 +1691,8 @@ namespace VEXI
                                         }
                                     }
                                 }
+
+                                StoreDevRecEmsIoConfig(PaketObj.GetDataBytes());
 
                                 if (form_IOStructureSet != null)
                                 {
@@ -3328,6 +3455,18 @@ namespace VEXI
 
         #region 기능함수
 
+        private byte GetUiDeviceType()
+        {
+            return ClientApp.GetUiDeviceType(COMMDataManager.RX_DestDevType, COMMDataManager.SelectDestDevType);
+        }
+
+        private static bool IsKnownUiDeviceType(byte deviceType)
+        {
+            return deviceType == ConstClass.TYPE_SRM ||
+                   deviceType == ConstClass.TYPE_RTV ||
+                   deviceType == ConstClass.TYPE_EMS;
+        }
+
         private void CheckSelectedDevice()
         {
             byte OLD_SelectDestDevType = COMMDataManager.SelectDestDevType;
@@ -3355,11 +3494,7 @@ namespace VEXI
                 }
             }
 
-            pnUDPConnectType.Visible = ((COMMDataManager.SelectDestDevType == ConstClass.TYPE_RTV) || (COMMDataManager.SelectDestDevType == ConstClass.TYPE_EMS));
-            if (!pnUDPConnectType.Visible)
-            {
-                //rb_WCConnect.Checked = true;
-            }
+            ApplyDeviceCommunicationUi();
 
             if (cbDevID.SelectedIndex >= 0)
             {
@@ -3388,6 +3523,9 @@ namespace VEXI
                 default: lbl_SelectDev.Text = "선택장치 : 0x" + string.Format("{0:X2} {1:X2}", COMMDataManager.SelectDestDevType, COMMDataManager.SelectDestDevID); break;
             }
 
+            if (ClientApp.IsDeviceTypeLocked)
+                lbl_SelectDev.Text = ClientApp.FormatSelectDeviceLabel(COMMDataManager.SelectDestDevID);
+
             if (OLD_SelectDestDevType != COMMDataManager.SelectDestDevType)
             {
                 AllClose_Windows();
@@ -3405,7 +3543,7 @@ namespace VEXI
                     //MenuItem_OpInfo.Visible = true;
                     //MenuItem_InvertorInfo.Enabled = true;
                     //MenuItem_Graph.Enabled = true;
-                    ToolStripMenuItem.Enabled = true;
+                    RTVDrive.Enabled = true;
                     /*
                     menu_DevBaseConfig.Enabled = true;
                     menu_DEV_IO_Config.Enabled = true;
@@ -3441,7 +3579,7 @@ namespace VEXI
                    // MenuItem_OpInfo.Visible = false; //미해당
                    // MenuItem_InvertorInfo.Enabled = true; 
                     //MenuItem_Graph.Enabled = true;
-                    ToolStripMenuItem.Enabled = true;
+                    RTVDrive.Enabled = true;
                     /*
                     menu_DevBaseConfig.Enabled = true;
                     menu_DEV_IO_Config.Enabled = true;
@@ -3477,7 +3615,7 @@ namespace VEXI
                    // MenuItem_OpInfo.Visible = false; //미해당
                    // MenuItem_InvertorInfo.Enabled = true;
                     //MenuItem_Graph.Enabled = true;
-                    ToolStripMenuItem.Enabled = true;
+                    RTVDrive.Enabled = true;
                     /*
                     menu_DevBaseConfig.Enabled = true;
                     menu_DEV_IO_Config.Enabled = true;
@@ -4186,7 +4324,10 @@ namespace VEXI
             // 연결되어 있는 실제 장치 타입, ID 표출 및 통신 상태 표출
             if (COMMDataManager.CommSt == 0)
             {
-                lbl_ResponseDevType.Text = "---";
+                if (ClientApp.IsDeviceTypeLocked)
+                    lbl_ResponseDevType.Text = ClientApp.FixedDeviceTypeName;
+                else
+                    lbl_ResponseDevType.Text = "---";
                 lbl_ResponseDevID.Text = "---";
                 lbl_ReceviceGood.BackColor = System.Drawing.Color.Gray;
                 lbl_ReceviceGood.Text = "통신 불능";
@@ -4201,7 +4342,7 @@ namespace VEXI
                     case ConstClass.TYPE_SRM: lbl_ResponseDevType.Text = "SRM"; break;
                     case ConstClass.TYPE_RTV: lbl_ResponseDevType.Text = "RTV"; break;
                     case ConstClass.TYPE_EMS: lbl_ResponseDevType.Text = "EMS"; break;
-                    default: lbl_ResponseDevType.Text = string.Format("{0:X2}", COMMDataManager.RX_DestDevType); break;
+                    default: lbl_ResponseDevType.Text = ClientApp.GetDeviceTypeDisplayName(COMMDataManager.RX_DestDevType); break;
                 }
 
                 lbl_ResponseDevID.Text = COMMDataManager.RX_DestDevID.ToString();
@@ -4278,10 +4419,10 @@ namespace VEXI
                 }
                 if (COMMDataManager.COMM_Mode == ConstClass.COMM_UDP)
                 {
-                 //   if (rb_WCConnect.Checked)
-                  //  {
-                   //     IniControl.WriteIni(CONFIG_FILE, "COMM", "UDP_IP", COMMDataManager.UDPIP);
-                   // }
+                    if (IsSrmUdpTestOnly() || IsDirectUdpConnect)
+                    {
+                        IniControl.WriteIni(CONFIG_FILE, "COMM", "UDP_IP", txtDevIP.Text.Trim());
+                    }
                 }
             }
             IniControl.WriteIni(CONFIG_FILE, "COMM", "SelectDevType", COMMDataManager.SelectDestDevType);
@@ -4312,8 +4453,9 @@ namespace VEXI
             }
 
             WCIP = TmpUDPIP;
+            txtDevIP.Text = WCIP;
             //rb_WCConnect.Checked = true;
-           // edDevIP.Text = TmpUDPIP;
+            // edDevIP.Text = TmpUDPIP;
 
             switch (TmpSelectDevType)
             {
@@ -4346,18 +4488,74 @@ namespace VEXI
             }
             
             CheckSelectedDevice();
+            RtvPhysicalIoClass.LoadDisplayOverrides(CONFIG_FILE);
         }
 
-        /// <summary>RTV/EMS 전용 빌드: 장치 타입 선택 숨김, 창 제목 정리.</summary>
+        private void StoreDevRecRtvIoConfig(byte[] data)
+        {
+            COMMDataManager.DevRec.rtv_REC_IOConfig =
+                (VEXI_DEFS.RTV_IOConfig)Global_Class.UTIL_BytesToStructure(data, data.Length, typeof(VEXI_DEFS.RTV_IOConfig));
+            COMMDataManager.DevRec.Flag_In_Rtv_IOConfig = true;
+            NotifyPhysicalIoConfigUpdated();
+        }
+
+        private void StoreDevRecSrmIoConfig(byte[] data)
+        {
+            COMMDataManager.DevRec.srm_REC_IOConfig =
+                (VEXI_DEFS.SRM_IOConfig)Global_Class.UTIL_BytesToStructure(data, data.Length, typeof(VEXI_DEFS.SRM_IOConfig));
+            COMMDataManager.DevRec.Flag_In_Srm_IOConfig = true;
+            NotifyPhysicalIoConfigUpdated();
+        }
+
+        private void StoreDevRecEmsIoConfig(byte[] data)
+        {
+            COMMDataManager.DevRec.ems_REC_IOConfig =
+                (VEXI_DEFS.EMS_IOConfig)Global_Class.UTIL_BytesToStructure(data, data.Length, typeof(VEXI_DEFS.EMS_IOConfig));
+            COMMDataManager.DevRec.Flag_In_Ems_IOConfig = true;
+            NotifyPhysicalIoConfigUpdated();
+        }
+
+        private void NotifyPhysicalIoConfigUpdated()
+        {
+            if (form_DO_TestCtrl != null && !form_DO_TestCtrl.IsDisposed)
+            {
+                form_DO_TestCtrl.ResetPhysicalIoConfig();
+                form_DO_TestCtrl.Display_DevSt();
+            }
+
+            if (form_RTVSt != null && !form_RTVSt.IsDisposed)
+            {
+                form_RTVSt.ResetPhysicalIoConfig();
+                form_RTVSt.Display_DevSt();
+            }
+
+            if (form_SRMSt != null && !form_SRMSt.IsDisposed)
+            {
+                form_SRMSt.ResetPhysicalIoConfig();
+                form_SRMSt.Display_DevSt();
+            }
+
+            if (form_EMSSt != null && !form_EMSSt.IsDisposed)
+            {
+                form_EMSSt.ResetPhysicalIoConfig();
+                form_EMSSt.Display_DevSt();
+            }
+        }
+
+        /// <summary>장치별 전용 빌드: 장치 타입 선택 숨김, 창/표시 이름을 RTV·EMS·SRM으로 고정.</summary>
         private void ApplyFixedClientCommunicationUi()
         {
             if (!ClientApp.IsDeviceTypeLocked)
                 return;
+
             cbDevType.Visible = false;
             cbDevType.Enabled = false;
             label2.Visible = false;
-            if (!string.IsNullOrEmpty(ClientApp.FixedDeviceTypeName))
-                this.Text = ClientApp.FixedDeviceTypeName + " IO TEST";
+
+            this.Text = ClientApp.ApplicationTitle;
+            lbl_ResponseDevType.Text = ClientApp.FixedDeviceTypeName;
+            lbl_SelectDev.Text = ClientApp.FormatSelectDeviceLabel(COMMDataManager.SelectDestDevID);
+            ApplyDeviceCommunicationUi();
         }
 
         public void Debug_Insert(string msg)
@@ -4480,7 +4678,7 @@ namespace VEXI
 
         private void toolStripMenuItem2_Click(object sender, EventArgs e)
         {
-            switch (COMMDataManager.RX_DestDevType)
+            switch (GetUiDeviceType())
             {
                 case ConstClass.TYPE_SRM:
                 case ConstClass.TYPE_RTV:
@@ -4794,6 +4992,99 @@ namespace VEXI
         }
 
         private void lbl_ResponseDevType_Click(object sender, EventArgs e)
+        {
+
+
+        }
+
+
+        //06.09.2026 PCE
+        private void pictureBox1_Click(object sender, EventArgs e)
+        {
+         //객체생성
+         Form_Admin frmAdmin = new Form_Admin();
+         Form_RTVTotal frmRTVTotal = new Form_RTVTotal(); // RTV 시스템 파라미터 다운로드
+         Form_FWDownload frmFWDownload = new Form_FWDownload(); // RTV 펌웨어 다운로드
+         Form_RTV_CTL frmRTVCtl = new Form_RTV_CTL(); // RTV 제어창
+
+            bool DriveOperatingPasskey = false;
+            bool ParameterPassKey = false;
+
+            TempCount = TempCount + 1;
+
+            if (TempCount == 1)
+            {
+                DriveOperatingPasskey = true;
+            }
+            else if (TempCount == 2)
+            {
+                ParameterPassKey = true;
+            }
+            else if (TempCount > 2)
+            {
+                TempCount = 0;
+                DriveOperatingPasskey = false;
+                ParameterPassKey = false;
+            }
+            else
+                return;
+
+            //폼 띄우기
+            frmAdmin.ShowDialog();
+
+
+            //패스워드키 통과시
+            if (frmAdmin.PasswordKey && DriveOperatingPasskey)
+            {
+                //장비운전, 펌웨어 업데이트창, 장치파라미터 설정창 활성화
+
+
+                this.RTVDrive.Visible = true;//가려진 메뉴 활성화
+
+
+                /*RTVDrive.Click += (s, ev) =>
+                {
+                    frmRTVCtl.form_Main = this;
+                    frmRTVCtl.ShowDialog(this);
+                    frmRTVCtl.Dispose();
+                };
+                이미 Designer 창에서 호출하고 잇으므로 별도의 함수를 호출하지 않는다.
+                */
+
+            }
+
+            else if (frmAdmin.PasswordKey && ParameterPassKey)
+            {
+                this.DeviceParameter.Visible = true;//가려진 메뉴 활성화
+                this.FirmwareDownload.Visible = true;//가려진 메뉴 활성화
+
+                DeviceParameter.Click += (s, ev) =>
+                {
+                    frmRTVTotal.form_Main = this;
+                    frmRTVTotal.ShowDialog(this);
+                    //frmRTVTotal.Dispose();
+                };
+
+                FirmwareDownload.Click += (s, ev) =>
+                {
+                    frmFWDownload.form_Main = this;
+                    frmFWDownload.ShowDialog(this);
+                    //frmFWDownload.Dispose();
+                };
+            }
+
+            else
+            {
+                this.DeviceParameter.Visible = false;
+                this.FirmwareDownload.Visible = false;
+                this.RTVDrive.Visible = false;
+                return;
+            }
+        }
+
+
+
+        private void pictureBox1_Click_1(object sender, EventArgs e)
         {
 
         }

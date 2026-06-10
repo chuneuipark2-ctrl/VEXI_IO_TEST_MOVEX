@@ -501,10 +501,12 @@ namespace VEXI
         };
 
 
-//RTV DI List
-public static string[,] RTV_DI_Names =
+        //RTV DI List
+        //"화면에 보이는 신호명" , "워드명" , "비트번호" , "반전여부(0:반전없음, 1:반전)"
+
+        public static string[,] RTV_DI_Names =
         {
-            {"EMERGENCY STOP"                                         ,"0","00"                  ,"0"  },
+            {"EMERGENCY STOP"                                         ,"0","00"                  ,"0"  }, 
             {"전방 범퍼"                                              ,"0","01"                  ,"0"  },
             {"후방 범퍼"                                              ,"0","02"                  ,"0"  },
             {"DRIVE ENABLE"                                           ,"0","03"                  ,"0"  },
@@ -6839,6 +6841,13 @@ public static string[,] RTV_DI_Names =
 
 
             public TSRM_REC_JobCTRLRES srm_REC_JobCtrlRes;
+
+            public VEXI_DEFS.RTV_IOConfig rtv_REC_IOConfig;
+            public VEXI_DEFS.SRM_IOConfig srm_REC_IOConfig;
+            public VEXI_DEFS.EMS_IOConfig ems_REC_IOConfig;
+            public bool Flag_In_Rtv_IOConfig;
+            public bool Flag_In_Srm_IOConfig;
+            public bool Flag_In_Ems_IOConfig;
 
         }
 

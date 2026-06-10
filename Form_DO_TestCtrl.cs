@@ -19,7 +19,18 @@ namespace VEXI
         private Label[] lbl_DIO_MDOE;
         private Button[] btn_OutMODE;
         private Button[] btn_OutSt;
+        private Label[] lbl_RowNo;
+        private ComboBox cb_PhyBoardSlot;
+        private int[] phyBoardSlotIndices = new int[] { 0 };
+        private bool physicalIoConfigApplied = false;
+        private bool physicalIoControlsInitialized = false;
+        private bool suppressPhyBoardSlotChanged = false;
         private VEXI_DEFS.TDEV_REC_DO_TEST dev_REC_DO_Test;
+
+        private const int RtvDoTestMaxRows = 80;
+        private const int RtvIoDigitalOutBytes = 10;
+        private const int SrmIoDigitalOutBytes = 7;
+        private const int EmsIoDigitalOutBytes = 10;
 
         public Form_DO_TestCtrl()
         {
@@ -436,6 +447,782 @@ namespace VEXI
                 lbl_IOMode_79,
                 lbl_IOMode_80
             };
+
+            lbl_RowNo = new Label[] {
+                label289, label288, label287, label286, label285, label284, label283, label282,
+                label281, label280, label279, label278, label277, label276, label275, label274,
+                label241, label240, label239, label238, label237, label236, label235, label234,
+                label233, label232, label231, label230, label229, label228, label227, label30,
+                label23, label97, label96, label94, label92, label90, label88, label86,
+                label84, label82, label80, label78, label76, label74, label73, label72,
+                label24, label25, label27, label29, label26, label33, label35, label37,
+                label39, label41, label28, label10, label11, label20, label21, label9,
+                label50, label51, label52, label53, label54, label55, label56, label57,
+                label58, label59, label60, label34, label36, label38, label40, label22
+            };
+
+            SetupPhysicalIoControls();
+            SetupDoTestRowLabels();
+        }
+
+        private static string FormatDoTestRowPinLabel(int pinIndex)
+        {
+            return string.Format("Y{0:00}", pinIndex);
+        }
+
+        private void SetupDoTestRowLabels()
+        {
+            if (lbl_RowNo != null)
+            {
+                for (int i = 0; i < lbl_RowNo.Length; i++)
+                {
+                    lbl_RowNo[i].TextAlign = ContentAlignment.MiddleCenter;
+                    lbl_RowNo[i].UseCompatibleTextRendering = true;
+                }
+            }
+
+            if (lbl_DIO_Title != null)
+            {
+                for (int i = 0; i < lbl_DIO_Title.Length; i++)
+                {
+                    lbl_DIO_Title[i].TextAlign = ContentAlignment.MiddleCenter;
+                    lbl_DIO_Title[i].UseCompatibleTextRendering = true;
+                }
+            }
+        }
+
+        private void SetupPhysicalIoControls()
+        {
+            if (physicalIoControlsInitialized)
+                return;
+            physicalIoControlsInitialized = true;
+
+            Label lblPhyBoard = new Label();
+            lblPhyBoard.AutoSize = true;
+            lblPhyBoard.Location = new Point(13, 14);
+            lblPhyBoard.Text = "보드";
+
+            cb_PhyBoardSlot = new ComboBox();
+            cb_PhyBoardSlot.DropDownStyle = ComboBoxStyle.DropDownList;
+            cb_PhyBoardSlot.Location = new Point(52, 10);
+            cb_PhyBoardSlot.Size = new Size(150, 21);
+            cb_PhyBoardSlot.SelectedIndexChanged += PhyBoardSlot_Changed;
+
+            panel1.Controls.Add(lblPhyBoard);
+            panel1.Controls.Add(cb_PhyBoardSlot);
+            lblPhyBoard.BringToFront();
+            cb_PhyBoardSlot.BringToFront();
+        }
+
+        private int GetSelectedPhysicalBoardSlot()
+        {
+            if (cb_PhyBoardSlot == null || phyBoardSlotIndices == null || phyBoardSlotIndices.Length == 0)
+                return 0;
+
+            int idx = cb_PhyBoardSlot.SelectedIndex;
+            if (idx < 0 || idx >= phyBoardSlotIndices.Length)
+                return 0;
+
+            return phyBoardSlotIndices[idx];
+        }
+
+        private bool GetDeviceHasIoConfig()
+        {
+            if (form_Main?.COMMDataManager == null)
+                return false;
+
+            return RtvPhysicalIoClass.HasDeviceIoConfig(
+                form_Main.COMMDataManager.DevRec,
+                form_Main.COMMDataManager.RX_DestDevType);
+        }
+
+        private void RefreshPhysicalBoardSlotList()
+        {
+            if (cb_PhyBoardSlot == null || form_Main == null)
+                return;
+
+            int prevSlot = GetSelectedPhysicalBoardSlot();
+            bool hasIoConfig = GetDeviceHasIoConfig();
+
+            List<int> slots = new List<int>();
+            slots.Add(RtvPhysicalIoClass.McuSlotIndex);
+
+            switch (form_Main.COMMDataManager.RX_DestDevType)
+            {
+                case ConstClass.TYPE_SRM:
+                    {
+                        VEXI_DEFS.SRM_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.srm_REC_IOConfig;
+                        for (int slot = 1; slot <= RtvPhysicalIoClass.MaxEthercatSlotCount; slot++)
+                        {
+                            if (RtvPhysicalIoClass.IsSlotDisplayable(slot, ref ioConfig, hasIoConfig))
+                                slots.Add(slot);
+                        }
+                    }
+                    break;
+                case ConstClass.TYPE_EMS:
+                    {
+                        VEXI_DEFS.EMS_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.ems_REC_IOConfig;
+                        for (int slot = 1; slot <= RtvPhysicalIoClass.MaxEthercatSlotCount; slot++)
+                        {
+                            if (RtvPhysicalIoClass.IsSlotDisplayable(slot, ref ioConfig, hasIoConfig))
+                                slots.Add(slot);
+                        }
+                    }
+                    break;
+                default:
+                    {
+                        VEXI_DEFS.RTV_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.rtv_REC_IOConfig;
+                        for (int slot = 1; slot <= RtvPhysicalIoClass.MaxEthercatSlotCount; slot++)
+                        {
+                            if (RtvPhysicalIoClass.IsSlotDisplayable(slot, ref ioConfig, hasIoConfig))
+                                slots.Add(slot);
+                        }
+                    }
+                    break;
+            }
+
+            phyBoardSlotIndices = slots.ToArray();
+            cb_PhyBoardSlot.Items.Clear();
+            for (int i = 0; i < phyBoardSlotIndices.Length; i++)
+            {
+                int slot = phyBoardSlotIndices[i];
+                cb_PhyBoardSlot.Items.Add(slot == RtvPhysicalIoClass.McuSlotIndex
+                    ? "MCU"
+                    : string.Format("EC#{0}", slot));
+            }
+
+            int newIndex = 0;
+            for (int i = 0; i < phyBoardSlotIndices.Length; i++)
+            {
+                if (phyBoardSlotIndices[i] == prevSlot)
+                {
+                    newIndex = i;
+                    break;
+                }
+            }
+
+            suppressPhyBoardSlotChanged = true;
+            try
+            {
+                if (cb_PhyBoardSlot.Items.Count > 0)
+                    cb_PhyBoardSlot.SelectedIndex = newIndex;
+            }
+            finally
+            {
+                suppressPhyBoardSlotChanged = false;
+            }
+        }
+
+        private void ApplyPhysicalIoConfigWhenReady()
+        {
+            if (form_Main == null || physicalIoConfigApplied)
+                return;
+
+            if (!GetDeviceHasIoConfig())
+                return;
+
+            physicalIoConfigApplied = true;
+            RefreshPhysicalBoardSlotList();
+        }
+
+        public void ResetPhysicalIoConfig()
+        {
+            physicalIoConfigApplied = false;
+            RefreshPhysicalBoardSlotList();
+        }
+
+        private void PhyBoardSlot_Changed(object sender, EventArgs e)
+        {
+            if (suppressPhyBoardSlotChanged)
+                return;
+
+            if (form_Main == null)
+                return;
+
+            switch (form_Main.COMMDataManager.RX_DestDevType)
+            {
+                case ConstClass.TYPE_RTV:
+                case ConstClass.TYPE_SRM:
+                case ConstClass.TYPE_EMS:
+                    Display_Sub_DIO();
+                    break;
+            }
+        }
+
+        private static bool TryGetIoMapFromTable(string[,] ioNames, int signalIndex, out byte byteIndex, out byte bitIndex, out bool invert)
+        {
+            byteIndex = 0;
+            bitIndex = 0;
+            invert = false;
+
+            if (signalIndex < 0 || signalIndex >= ioNames.GetLength(0))
+                return false;
+
+            int wordIndex = Global_Class.UTIL_StrToIntDef(ioNames[signalIndex, 1], 0);
+            int bitInWord = Global_Class.UTIL_StrToIntDef(ioNames[signalIndex, 2], 0);
+            int globalBit = wordIndex * 32 + bitInWord;
+            byteIndex = (byte)(globalBit / 8);
+            bitIndex = (byte)(globalBit % 8);
+            invert = ioNames[signalIndex, 3] != "0";
+            return true;
+        }
+
+        private static bool TryGetRtvDoIoMap(int signalIndex, out byte byteIndex, out byte bitIndex, out bool invert)
+        {
+            byteIndex = 0;
+            bitIndex = 0;
+            invert = false;
+
+            int doCount1 = ConstClass.RTV_DO_Names_1.GetLength(0);
+            if (signalIndex < 0)
+                return false;
+
+            if (signalIndex < doCount1)
+                return TryGetIoMapFromTable(ConstClass.RTV_DO_Names_1, signalIndex, out byteIndex, out bitIndex, out invert);
+
+            signalIndex -= doCount1;
+            if (signalIndex >= ConstClass.RTV_DO_Names_2.GetLength(0))
+                return false;
+
+            return TryGetIoMapFromTable(ConstClass.RTV_DO_Names_2, signalIndex, out byteIndex, out bitIndex, out invert);
+        }
+
+        private static byte GetRtvDoLogicalSignalId(int signalIndex, bool isSecondTable)
+        {
+            if (isSecondTable)
+                return (byte)(ConstClass.RTV_DO_Names_1.GetLength(0) + signalIndex + 1);
+
+            return (byte)(signalIndex + 1);
+        }
+
+        private static bool TryGetSrmDoIoMap(int signalIndex, out byte byteIndex, out byte bitIndex, out bool invert)
+        {
+            byteIndex = 0;
+            bitIndex = 0;
+            invert = false;
+
+            int doCount1 = ConstClass.SRM_DO_Names_1.GetLength(0);
+            if (signalIndex < 0)
+                return false;
+
+            if (signalIndex < doCount1)
+                return TryGetIoMapFromTable(ConstClass.SRM_DO_Names_1, signalIndex, out byteIndex, out bitIndex, out invert);
+
+            signalIndex -= doCount1;
+            if (signalIndex >= ConstClass.SRM_DO_Names_2.GetLength(0))
+                return false;
+
+            return TryGetIoMapFromTable(ConstClass.SRM_DO_Names_2, signalIndex, out byteIndex, out bitIndex, out invert);
+        }
+
+        private static byte GetSrmDoLogicalSignalId(int signalIndex, bool isSecondTable)
+        {
+            if (isSecondTable)
+                return (byte)(ConstClass.SRM_DO_Names_1.GetLength(0) + signalIndex + 1);
+
+            return (byte)(signalIndex + 1);
+        }
+
+        private static bool TryGetEmsDoIoMap(int signalIndex, out byte byteIndex, out byte bitIndex, out bool invert)
+        {
+            return TryGetIoMapFromTable(ConstClass.EMS_DO_Names, signalIndex, out byteIndex, out bitIndex, out invert);
+        }
+
+        private static byte GetEmsDoLogicalSignalId(int signalIndex)
+        {
+            return (byte)(signalIndex + 1);
+        }
+
+        private void SetDoTestRowVisible(int rowIndex, bool visible)
+        {
+            if (rowIndex < 0 || rowIndex >= RtvDoTestMaxRows)
+                return;
+
+            if (lbl_RowNo != null)
+                lbl_RowNo[rowIndex].Visible = visible;
+            lbl_DIO_Title[rowIndex].Visible = visible;
+            lbl_DIO_ST[rowIndex].Visible = visible;
+            lbl_DIO_MDOE[rowIndex].Visible = visible;
+            btn_OutMODE[rowIndex].Visible = visible;
+            btn_OutSt[rowIndex].Visible = visible;
+        }
+
+        private void ClearDoTestRow(int rowIndex)
+        {
+            lbl_DIO_Title[rowIndex].BackColor = Color.Gray;
+            lbl_DIO_Title[rowIndex].Text = "";
+            lbl_DIO_ST[rowIndex].BackColor = Color.Gray;
+            lbl_DIO_ST[rowIndex].Text = "";
+            lbl_DIO_MDOE[rowIndex].BackColor = Color.Gray;
+            lbl_DIO_MDOE[rowIndex].Text = "";
+            btn_OutMODE[rowIndex].Enabled = false;
+            btn_OutSt[rowIndex].Enabled = false;
+            btn_OutMODE[rowIndex].Tag = "0";
+            btn_OutSt[rowIndex].Tag = "0";
+        }
+
+        private void SetDoTestRowUnused(int rowIndex, string pinTitle)
+        {
+            lbl_DIO_Title[rowIndex].BackColor = Color.DarkGray;
+            lbl_DIO_Title[rowIndex].TextAlign = ContentAlignment.MiddleCenter;
+            lbl_DIO_Title[rowIndex].UseCompatibleTextRendering = true;
+            lbl_DIO_Title[rowIndex].Text = pinTitle;
+            lbl_DIO_ST[rowIndex].BackColor = Color.Gray;
+            lbl_DIO_ST[rowIndex].Text = "미사용";
+            lbl_DIO_MDOE[rowIndex].BackColor = Color.Gray;
+            lbl_DIO_MDOE[rowIndex].Text = "";
+            btn_OutMODE[rowIndex].Enabled = false;
+            btn_OutSt[rowIndex].Enabled = false;
+            btn_OutMODE[rowIndex].Tag = "0";
+            btn_OutSt[rowIndex].Tag = "0";
+        }
+
+        private unsafe void UpdatePhysicalDoTestRow(
+            int rowIndex,
+            int slotBoardIndex,
+            int pinIndex,
+            ref VEXI_DEFS.RTV_IOConfig ioConfig,
+            bool hasIoConfig,
+            VEXI_DEFS.TRTV_StatusRes* DevSt)
+        {
+            string pinTitle = RtvPhysicalIoClass.FormatPhysicalPinTitle(slotBoardIndex, pinIndex, false);
+
+            if (lbl_RowNo != null)
+            {
+                lbl_RowNo[rowIndex].BackColor = SystemColors.Highlight;
+                lbl_RowNo[rowIndex].ForeColor = Color.White;
+                lbl_RowNo[rowIndex].TextAlign = ContentAlignment.MiddleCenter;
+                lbl_RowNo[rowIndex].UseCompatibleTextRendering = true;
+                lbl_RowNo[rowIndex].Text = FormatDoTestRowPinLabel(pinIndex);
+            }
+
+            if (!hasIoConfig)
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            if (!RtvPhysicalIoClass.TryFindMappedDoSignal(slotBoardIndex, pinIndex, ref ioConfig, out int signalIndex, out string signalName, out bool isSecondTable))
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            lbl_DIO_Title[rowIndex].BackColor = Color.DarkOliveGreen;
+            lbl_DIO_Title[rowIndex].TextAlign = ContentAlignment.MiddleCenter;
+            lbl_DIO_Title[rowIndex].UseCompatibleTextRendering = true;
+            lbl_DIO_Title[rowIndex].Text = pinTitle;
+
+            bool mapped;
+            byte byteIndex;
+            byte bitIndex;
+            bool invert;
+            if (isSecondTable)
+                mapped = TryGetIoMapFromTable(ConstClass.RTV_DO_Names_2, signalIndex, out byteIndex, out bitIndex, out invert);
+            else
+                mapped = TryGetIoMapFromTable(ConstClass.RTV_DO_Names_1, signalIndex, out byteIndex, out bitIndex, out invert);
+
+            byte logicalSignalId = GetRtvDoLogicalSignalId(signalIndex, isSecondTable);
+            btn_OutMODE[rowIndex].Tag = logicalSignalId.ToString();
+            btn_OutSt[rowIndex].Tag = logicalSignalId.ToString();
+
+            if (!mapped || byteIndex >= RtvIoDigitalOutBytes)
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            btn_OutMODE[rowIndex].Enabled = true;
+            btn_OutSt[rowIndex].Enabled = true;
+
+            bool on = Global_Class.BitStatus(DevSt->IO_Digital_OUT[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+
+            if (on)
+            {
+                lbl_DIO_ST[rowIndex].BackColor = Color.Yellow;
+                lbl_DIO_ST[rowIndex].Text = "ON";
+            }
+            else
+            {
+                lbl_DIO_ST[rowIndex].BackColor = Color.Silver;
+                lbl_DIO_ST[rowIndex].Text = "OFF";
+            }
+
+            bool manual;
+            if (byteIndex <= 7)
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[byteIndex], bitIndex);
+            else
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[byteIndex - 8], bitIndex);
+
+            if (manual)
+            {
+                lbl_DIO_MDOE[rowIndex].BackColor = Color.Tomato;
+                lbl_DIO_MDOE[rowIndex].Text = "수동";
+            }
+            else
+            {
+                lbl_DIO_MDOE[rowIndex].BackColor = Color.White;
+                lbl_DIO_MDOE[rowIndex].Text = "자동";
+            }
+        }
+
+        private unsafe void Display_Physical_Rtv_DO_Test(VEXI_DEFS.TRTV_StatusRes* DevSt)
+        {
+            if (cb_PhyBoardSlot != null && cb_PhyBoardSlot.Items.Count == 0)
+                RefreshPhysicalBoardSlotList();
+
+            ApplyPhysicalIoConfigWhenReady();
+
+            if (cb_PhyBoardSlot != null)
+                cb_PhyBoardSlot.Visible = true;
+
+            int slotBoardIndex = GetSelectedPhysicalBoardSlot();
+            bool hasIoConfig = form_Main.COMMDataManager.DevRec.Flag_In_Rtv_IOConfig;
+            VEXI_DEFS.RTV_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.rtv_REC_IOConfig;
+            byte boardType = RtvPhysicalIoClass.GetEffectiveBoardType(slotBoardIndex, ref ioConfig, hasIoConfig);
+            RtvPhysicalIoClass.ResolvePhysicalPinCounts(slotBoardIndex, boardType, out int inPinCount, out int outPinCount);
+
+            for (int row = 0; row < RtvDoTestMaxRows; row++)
+            {
+                if (row >= outPinCount)
+                {
+                    SetDoTestRowVisible(row, false);
+                    continue;
+                }
+
+                SetDoTestRowVisible(row, true);
+                UpdatePhysicalDoTestRow(row, slotBoardIndex, row, ref ioConfig, hasIoConfig, DevSt);
+            }
+        }
+
+        private static unsafe bool TryGetRtvDoModeBit(VEXI_DEFS.TRTV_StatusRes* DevSt, byte logicalSignalId, out bool manual)
+        {
+            manual = false;
+            int globalSignalIndex = logicalSignalId - 1;
+            if (!TryGetRtvDoIoMap(globalSignalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+                return false;
+
+            if (byteIndex >= RtvIoDigitalOutBytes)
+                return false;
+
+            if (byteIndex <= 7)
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[byteIndex], bitIndex);
+            else
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[byteIndex - 8], bitIndex);
+
+            return true;
+        }
+
+        private static unsafe bool TryGetRtvDoOutputBit(VEXI_DEFS.TRTV_StatusRes* DevSt, byte logicalSignalId, out bool on)
+        {
+            on = false;
+            int globalSignalIndex = logicalSignalId - 1;
+            if (!TryGetRtvDoIoMap(globalSignalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+                return false;
+
+            if (byteIndex >= RtvIoDigitalOutBytes)
+                return false;
+
+            on = Global_Class.BitStatus(DevSt->IO_Digital_OUT[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+
+            return true;
+        }
+
+        private static unsafe bool TryGetSrmDoModeBit(VEXI_DEFS.TSRM_StatusRes* DevSt, byte logicalSignalId, out bool manual)
+        {
+            manual = false;
+            int globalSignalIndex = logicalSignalId - 1;
+            if (!TryGetSrmDoIoMap(globalSignalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+                return false;
+
+            if (byteIndex >= SrmIoDigitalOutBytes)
+                return false;
+
+            if (byteIndex <= 4)
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[byteIndex], bitIndex);
+            else
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[byteIndex - 5], bitIndex);
+
+            return true;
+        }
+
+        private static unsafe bool TryGetSrmDoOutputBit(VEXI_DEFS.TSRM_StatusRes* DevSt, byte logicalSignalId, out bool on)
+        {
+            on = false;
+            int globalSignalIndex = logicalSignalId - 1;
+            if (!TryGetSrmDoIoMap(globalSignalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+                return false;
+
+            if (byteIndex >= SrmIoDigitalOutBytes)
+                return false;
+
+            on = Global_Class.BitStatus(DevSt->IO_Digital_OUT[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+
+            return true;
+        }
+
+        private static unsafe bool TryGetEmsDoModeBit(VEXI_DEFS.TEMS_StatusRes* DevSt, byte logicalSignalId, out bool manual)
+        {
+            manual = false;
+            int globalSignalIndex = logicalSignalId - 1;
+            if (!TryGetEmsDoIoMap(globalSignalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+                return false;
+
+            if (byteIndex >= EmsIoDigitalOutBytes)
+                return false;
+
+            manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode[byteIndex], bitIndex);
+            return true;
+        }
+
+        private static unsafe bool TryGetEmsDoOutputBit(VEXI_DEFS.TEMS_StatusRes* DevSt, byte logicalSignalId, out bool on)
+        {
+            on = false;
+            int globalSignalIndex = logicalSignalId - 1;
+            if (!TryGetEmsDoIoMap(globalSignalIndex, out byte byteIndex, out byte bitIndex, out bool invert))
+                return false;
+
+            if (byteIndex >= EmsIoDigitalOutBytes)
+                return false;
+
+            on = Global_Class.BitStatus(DevSt->IO_Digital_OUT[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+
+            return true;
+        }
+
+        private unsafe void UpdatePhysicalSrmDoTestRow(
+            int rowIndex,
+            int slotBoardIndex,
+            int pinIndex,
+            ref VEXI_DEFS.SRM_IOConfig ioConfig,
+            bool hasIoConfig,
+            VEXI_DEFS.TSRM_StatusRes* DevSt)
+        {
+            string pinTitle = RtvPhysicalIoClass.FormatPhysicalPinTitle(slotBoardIndex, pinIndex, false);
+
+            if (lbl_RowNo != null)
+            {
+                lbl_RowNo[rowIndex].BackColor = SystemColors.Highlight;
+                lbl_RowNo[rowIndex].ForeColor = Color.White;
+                lbl_RowNo[rowIndex].TextAlign = ContentAlignment.MiddleCenter;
+                lbl_RowNo[rowIndex].UseCompatibleTextRendering = true;
+                lbl_RowNo[rowIndex].Text = FormatDoTestRowPinLabel(pinIndex);
+            }
+
+            if (!hasIoConfig)
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            if (!RtvPhysicalIoClass.TryFindMappedDoSignal(slotBoardIndex, pinIndex, ref ioConfig, out int signalIndex, out string signalName, out bool isSecondTable))
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            lbl_DIO_Title[rowIndex].BackColor = Color.DarkOliveGreen;
+            lbl_DIO_Title[rowIndex].TextAlign = ContentAlignment.MiddleCenter;
+            lbl_DIO_Title[rowIndex].UseCompatibleTextRendering = true;
+            lbl_DIO_Title[rowIndex].Text = pinTitle;
+
+            bool mapped;
+            byte byteIndex;
+            byte bitIndex;
+            bool invert;
+            if (isSecondTable)
+                mapped = TryGetIoMapFromTable(ConstClass.SRM_DO_Names_2, signalIndex, out byteIndex, out bitIndex, out invert);
+            else
+                mapped = TryGetIoMapFromTable(ConstClass.SRM_DO_Names_1, signalIndex, out byteIndex, out bitIndex, out invert);
+
+            byte logicalSignalId = GetSrmDoLogicalSignalId(signalIndex, isSecondTable);
+            btn_OutMODE[rowIndex].Tag = logicalSignalId.ToString();
+            btn_OutSt[rowIndex].Tag = logicalSignalId.ToString();
+
+            if (!mapped || byteIndex >= SrmIoDigitalOutBytes)
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            btn_OutMODE[rowIndex].Enabled = true;
+            btn_OutSt[rowIndex].Enabled = true;
+
+            bool on = Global_Class.BitStatus(DevSt->IO_Digital_OUT[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+
+            if (on)
+            {
+                lbl_DIO_ST[rowIndex].BackColor = Color.Yellow;
+                lbl_DIO_ST[rowIndex].Text = "ON";
+            }
+            else
+            {
+                lbl_DIO_ST[rowIndex].BackColor = Color.Silver;
+                lbl_DIO_ST[rowIndex].Text = "OFF";
+            }
+
+            bool manual;
+            if (byteIndex <= 4)
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[byteIndex], bitIndex);
+            else
+                manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[byteIndex - 5], bitIndex);
+
+            if (manual)
+            {
+                lbl_DIO_MDOE[rowIndex].BackColor = Color.Tomato;
+                lbl_DIO_MDOE[rowIndex].Text = "수동";
+            }
+            else
+            {
+                lbl_DIO_MDOE[rowIndex].BackColor = Color.White;
+                lbl_DIO_MDOE[rowIndex].Text = "자동";
+            }
+        }
+
+        private unsafe void UpdatePhysicalEmsDoTestRow(
+            int rowIndex,
+            int slotBoardIndex,
+            int pinIndex,
+            ref VEXI_DEFS.EMS_IOConfig ioConfig,
+            bool hasIoConfig,
+            VEXI_DEFS.TEMS_StatusRes* DevSt)
+        {
+            string pinTitle = RtvPhysicalIoClass.FormatPhysicalPinTitle(slotBoardIndex, pinIndex, false);
+
+            if (lbl_RowNo != null)
+            {
+                lbl_RowNo[rowIndex].BackColor = SystemColors.Highlight;
+                lbl_RowNo[rowIndex].ForeColor = Color.White;
+                lbl_RowNo[rowIndex].TextAlign = ContentAlignment.MiddleCenter;
+                lbl_RowNo[rowIndex].UseCompatibleTextRendering = true;
+                lbl_RowNo[rowIndex].Text = FormatDoTestRowPinLabel(pinIndex);
+            }
+
+            if (!hasIoConfig)
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            if (!RtvPhysicalIoClass.TryFindMappedDoSignal(slotBoardIndex, pinIndex, ref ioConfig, out int signalIndex, out string signalName, out bool isSecondTable))
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            lbl_DIO_Title[rowIndex].BackColor = Color.DarkOliveGreen;
+            lbl_DIO_Title[rowIndex].TextAlign = ContentAlignment.MiddleCenter;
+            lbl_DIO_Title[rowIndex].UseCompatibleTextRendering = true;
+            lbl_DIO_Title[rowIndex].Text = pinTitle;
+
+            bool mapped = TryGetIoMapFromTable(ConstClass.EMS_DO_Names, signalIndex, out byte byteIndex, out byte bitIndex, out bool invert);
+            byte logicalSignalId = GetEmsDoLogicalSignalId(signalIndex);
+            btn_OutMODE[rowIndex].Tag = logicalSignalId.ToString();
+            btn_OutSt[rowIndex].Tag = logicalSignalId.ToString();
+
+            if (!mapped || byteIndex >= EmsIoDigitalOutBytes)
+            {
+                SetDoTestRowUnused(rowIndex, pinTitle);
+                return;
+            }
+
+            btn_OutMODE[rowIndex].Enabled = true;
+            btn_OutSt[rowIndex].Enabled = true;
+
+            bool on = Global_Class.BitStatus(DevSt->IO_Digital_OUT[byteIndex], bitIndex);
+            if (invert)
+                on = !on;
+
+            if (on)
+            {
+                lbl_DIO_ST[rowIndex].BackColor = Color.Yellow;
+                lbl_DIO_ST[rowIndex].Text = "ON";
+            }
+            else
+            {
+                lbl_DIO_ST[rowIndex].BackColor = Color.Silver;
+                lbl_DIO_ST[rowIndex].Text = "OFF";
+            }
+
+            bool manual = Global_Class.BitStatus(DevSt->IO_Digital_OUTMode[byteIndex], bitIndex);
+            if (manual)
+            {
+                lbl_DIO_MDOE[rowIndex].BackColor = Color.Tomato;
+                lbl_DIO_MDOE[rowIndex].Text = "수동";
+            }
+            else
+            {
+                lbl_DIO_MDOE[rowIndex].BackColor = Color.White;
+                lbl_DIO_MDOE[rowIndex].Text = "자동";
+            }
+        }
+
+        private unsafe void Display_Physical_Srm_DO_Test(VEXI_DEFS.TSRM_StatusRes* DevSt)
+        {
+            if (cb_PhyBoardSlot != null && cb_PhyBoardSlot.Items.Count == 0)
+                RefreshPhysicalBoardSlotList();
+
+            ApplyPhysicalIoConfigWhenReady();
+
+            if (cb_PhyBoardSlot != null)
+                cb_PhyBoardSlot.Visible = true;
+
+            int slotBoardIndex = GetSelectedPhysicalBoardSlot();
+            bool hasIoConfig = form_Main.COMMDataManager.DevRec.Flag_In_Srm_IOConfig;
+            VEXI_DEFS.SRM_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.srm_REC_IOConfig;
+            byte boardType = RtvPhysicalIoClass.GetEffectiveBoardType(slotBoardIndex, ref ioConfig, hasIoConfig);
+            RtvPhysicalIoClass.ResolvePhysicalPinCounts(slotBoardIndex, boardType, out int inPinCount, out int outPinCount);
+
+            for (int row = 0; row < RtvDoTestMaxRows; row++)
+            {
+                if (row >= outPinCount)
+                {
+                    SetDoTestRowVisible(row, false);
+                    continue;
+                }
+
+                SetDoTestRowVisible(row, true);
+                UpdatePhysicalSrmDoTestRow(row, slotBoardIndex, row, ref ioConfig, hasIoConfig, DevSt);
+            }
+        }
+
+        private unsafe void Display_Physical_Ems_DO_Test(VEXI_DEFS.TEMS_StatusRes* DevSt)
+        {
+            if (cb_PhyBoardSlot != null && cb_PhyBoardSlot.Items.Count == 0)
+                RefreshPhysicalBoardSlotList();
+
+            ApplyPhysicalIoConfigWhenReady();
+
+            if (cb_PhyBoardSlot != null)
+                cb_PhyBoardSlot.Visible = true;
+
+            int slotBoardIndex = GetSelectedPhysicalBoardSlot();
+            bool hasIoConfig = form_Main.COMMDataManager.DevRec.Flag_In_Ems_IOConfig;
+            VEXI_DEFS.EMS_IOConfig ioConfig = form_Main.COMMDataManager.DevRec.ems_REC_IOConfig;
+            byte boardType = RtvPhysicalIoClass.GetEffectiveBoardType(slotBoardIndex, ref ioConfig, hasIoConfig);
+            RtvPhysicalIoClass.ResolvePhysicalPinCounts(slotBoardIndex, boardType, out int inPinCount, out int outPinCount);
+
+            for (int row = 0; row < RtvDoTestMaxRows; row++)
+            {
+                if (row >= outPinCount)
+                {
+                    SetDoTestRowVisible(row, false);
+                    continue;
+                }
+
+                SetDoTestRowVisible(row, true);
+                UpdatePhysicalEmsDoTestRow(row, slotBoardIndex, row, ref ioConfig, hasIoConfig, DevSt);
+            }
         }
 
         #region 컴포넌트 이벤트
@@ -444,11 +1231,12 @@ namespace VEXI
             if (this.IsMdiChild)
             {
                 form_Main = (Form_Main)this.MdiParent;
-            }
-            else
-            {
+                                    }
+                                    else
+                                    {
                 form_Main = (Form_Main)this.Owner;
             }
+            RefreshPhysicalBoardSlotList();
             Display_DevSt();
         }
         #endregion
@@ -457,255 +1245,35 @@ namespace VEXI
 
         private unsafe void Display_Sub_DIO()
         {
-            byte Loop;
-            byte ByteIndex, BitIndex;
+            if (form_Main?.COMMDataManager == null)
+                return;
 
-            switch (form_Main.COMMDataManager.RX_DestDevType)
+            try
             {
-                case ConstClass.TYPE_SRM:
-                    fixed (VEXI_DEFS.TSRM_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.srm_REC_SRMSt)
-                    {
-                        //Flag_In_XXXX 는 해당 데이터가 수신된 적이 있는지에 대한 변수임
-                        //if (form_Main.COMMDataManager.DevRec.Flag_In_DevStatus) //호출하는데서 체크하는 걸로 수정함
+                switch (form_Main.COMMDataManager.RX_DestDevType)
+                {
+                    case ConstClass.TYPE_SRM:
+                        fixed (VEXI_DEFS.TSRM_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.srm_REC_SRMSt)
                         {
-                            //I/O
-                            for (Loop = 1; Loop <= 80; Loop++)
-                            {
-                                if (Loop > (ConstClass.SRM_DO_Names_1.GetLength(0) + ConstClass.SRM_DO_Names_2.GetLength(0)))
-                                {
-                                    lbl_DIO_Title[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_Title[Loop - 1].Text = "";
-
-                                    lbl_DIO_ST[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_ST[Loop - 1].Text = "";
-
-                                    lbl_DIO_MDOE[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_MDOE[Loop - 1].Text = "";
-
-                                    btn_OutMODE[Loop - 1].Enabled = false;
-                                    btn_OutSt[Loop - 1].Enabled = false;
-                                }
-                                else
-                                {
-                                    if (Loop <= (ConstClass.SRM_DO_Names_1.GetLength(0)))
-                                    {
-                                        lbl_DIO_Title[Loop - 1].BackColor = System.Drawing.SystemColors.Highlight;
-                                        lbl_DIO_Title[Loop - 1].Text = ConstClass.SRM_DO_Names_1[Loop - 1, 0];
-                                        btn_OutMODE[Loop - 1].Enabled = true;
-                                        btn_OutSt[Loop - 1].Enabled = true;
-                                    }
-                                    else
-                                    {
-                                        lbl_DIO_Title[Loop - 1].BackColor = System.Drawing.SystemColors.Highlight;
-                                        lbl_DIO_Title[Loop - 1].Text = ConstClass.SRM_DO_Names_2[Loop - ConstClass.SRM_DO_Names_1.GetLength(0) - 1, 0];
-                                        btn_OutMODE[Loop - 1].Enabled = true;
-                                        btn_OutSt[Loop - 1].Enabled = true;
-                                    }
-                                }
-                            }
-
-                            for (Loop = 1; Loop <= 80; Loop++)
-                            {
-                                ByteIndex = (byte)((Loop - 1) / 8);
-                                BitIndex = (byte)((Loop - 1) % 8);
-
-                                if (Loop <= (ConstClass.SRM_DO_Names_1.GetLength(0) + ConstClass.SRM_DO_Names_2.GetLength(0)))
-                                {
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DIO_ST[Loop - 1].BackColor = Color.Yellow;
-                                        lbl_DIO_ST[Loop - 1].Text = "ON";
-                                    }
-                                    else
-                                    {
-                                        lbl_DIO_ST[Loop - 1].BackColor = Color.Silver;
-                                        lbl_DIO_ST[Loop - 1].Text = "OFF";
-                                    }
-
-                                    if (ByteIndex <= 4)
-                                    {
-                                        if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[ByteIndex], BitIndex))
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.Tomato;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "수동";
-                                        }
-                                        else
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.White;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "자동";
-                                        }
-                                    }
-                                    else
-                                    {
-                                        if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[ByteIndex - 5], BitIndex))
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.Tomato;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "수동";
-                                        }
-                                        else
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.White;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "자동";
-                                        }
-                                    }
-                                }
-                            }
+                            Display_Physical_Srm_DO_Test(DevSt);
                         }
-                    }
-                    break;
-                case ConstClass.TYPE_RTV:
-                    fixed (VEXI_DEFS.TRTV_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.rtv_REC_RTVSt)
-                    {
-                        //Flag_In_XXXX 는 해당 데이터가 수신된 적이 있는지에 대한 변수임
-                        //if (form_Main.COMMDataManager.DevRec.Flag_In_DevStatus) //호출하는데서 체크하는 걸로 수정함
+                        break;
+                    case ConstClass.TYPE_RTV:
+                        fixed (VEXI_DEFS.TRTV_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.rtv_REC_RTVSt)
                         {
-                            //I/O
-                            for (Loop = 1; Loop <= 80; Loop++)
-                            {
-                                if (Loop > (ConstClass.RTV_DO_Names_1.GetLength(0) + ConstClass.RTV_DO_Names_2.GetLength(0)))
-                                {
-                                    lbl_DIO_Title[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_Title[Loop - 1].Text = "";
-
-                                    lbl_DIO_ST[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_ST[Loop - 1].Text = "";
-
-                                    lbl_DIO_MDOE[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_MDOE[Loop - 1].Text = "";
-
-                                    btn_OutMODE[Loop - 1].Enabled = false;
-                                    btn_OutSt[Loop - 1].Enabled = false;
-                                }
-                                else
-                                {
-                                    if (Loop <= (ConstClass.RTV_DO_Names_1.GetLength(0)))
-                                    {
-                                        lbl_DIO_Title[Loop - 1].BackColor = System.Drawing.SystemColors.Highlight;
-                                        lbl_DIO_Title[Loop - 1].Text = ConstClass.RTV_DO_Names_1[Loop - 1, 0];
-                                        btn_OutMODE[Loop - 1].Enabled = true;
-                                        btn_OutSt[Loop - 1].Enabled = true;
-                                    } else
-                                    {
-                                        lbl_DIO_Title[Loop - 1].BackColor = System.Drawing.SystemColors.Highlight;
-                                        lbl_DIO_Title[Loop - 1].Text = ConstClass.RTV_DO_Names_2[Loop - ConstClass.RTV_DO_Names_1.GetLength(0) - 1, 0];
-                                        btn_OutMODE[Loop - 1].Enabled = true;
-                                        btn_OutSt[Loop - 1].Enabled = true;
-                                    }
-                                }
-                            }
-                            for (Loop = 1; Loop <= 80; Loop++)
-                            {
-                                ByteIndex = (byte)((Loop - 1) / 8);
-                                BitIndex = (byte)((Loop - 1) % 8);
-
-                                if (Loop <= (ConstClass.RTV_DO_Names_1.GetLength(0) + ConstClass.RTV_DO_Names_2.GetLength(0)))
-                                {
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DIO_ST[Loop - 1].BackColor = Color.Yellow;
-                                        lbl_DIO_ST[Loop - 1].Text = "ON";
-                                    }
-                                    else
-                                    {
-                                        lbl_DIO_ST[Loop - 1].BackColor = Color.Silver;
-                                        lbl_DIO_ST[Loop - 1].Text = "OFF";
-                                    }
-
-                                    if (ByteIndex <= 7)
-                                    {
-                                        if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[ByteIndex], BitIndex))
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.Tomato;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "수동";
-                                        }
-                                        else
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.White;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "자동";
-                                        }
-                                    } else
-                                    {
-                                        if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[ByteIndex-8], BitIndex))
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.Tomato;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "수동";
-                                        }
-                                        else
-                                        {
-                                            lbl_DIO_MDOE[Loop - 1].BackColor = Color.White;
-                                            lbl_DIO_MDOE[Loop - 1].Text = "자동";
-                                        }
-                                    }
-                                }
-                            }
+                            Display_Physical_Rtv_DO_Test(DevSt);
                         }
-                    }
-                    break;
-                case ConstClass.TYPE_EMS:
-                    fixed (VEXI_DEFS.TEMS_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.ems_REC_EMSSt)
-                    {
-                        //Flag_In_XXXX 는 해당 데이터가 수신된 적이 있는지에 대한 변수임
-                        //if (form_Main.COMMDataManager.DevRec.Flag_In_DevStatus) //호출하는데서 체크하는 걸로 수정함
+                        break;
+                    case ConstClass.TYPE_EMS:
+                        fixed (VEXI_DEFS.TEMS_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.ems_REC_EMSSt)
                         {
-                            //I/O
-                            for (Loop = 1; Loop <= 80; Loop++)
-                            {
-                                if (Loop > ConstClass.EMS_DO_Names.GetLength(0))
-                                {
-                                    lbl_DIO_Title[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_Title[Loop - 1].Text = "";
-
-                                    lbl_DIO_ST[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_ST[Loop - 1].Text = "";
-
-                                    lbl_DIO_MDOE[Loop - 1].BackColor = Color.Gray;
-                                    lbl_DIO_MDOE[Loop - 1].Text = "";
-
-                                    btn_OutMODE[Loop - 1].Enabled = false;
-                                    btn_OutSt[Loop - 1].Enabled = false;
-                                }
-                                else
-                                {
-                                    lbl_DIO_Title[Loop - 1].BackColor = System.Drawing.SystemColors.Highlight;
-                                    lbl_DIO_Title[Loop - 1].Text = ConstClass.EMS_DO_Names[Loop - 1, 0];
-                                    btn_OutMODE[Loop - 1].Enabled = true;
-                                    btn_OutSt[Loop - 1].Enabled = true;
-                                }
-                            }
-                            for (Loop = 1; Loop <= 80; Loop++)
-                            {
-                                ByteIndex = (byte)((Loop - 1) / 8);
-                                BitIndex = (byte)((Loop - 1) % 8);
-
-                                if (Loop <= (ConstClass.EMS_DO_Names.GetLength(0)))
-                                {
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DIO_ST[Loop - 1].BackColor = Color.Yellow;
-                                        lbl_DIO_ST[Loop - 1].Text = "ON";
-                                    }
-                                    else
-                                    {
-                                        lbl_DIO_ST[Loop - 1].BackColor = Color.Silver;
-                                        lbl_DIO_ST[Loop - 1].Text = "OFF";
-                                    }
-
-                                    if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode[ByteIndex], BitIndex))
-                                    {
-                                        lbl_DIO_MDOE[Loop - 1].BackColor = Color.Tomato;
-                                        lbl_DIO_MDOE[Loop - 1].Text = "수동";
-                                    }
-                                    else
-                                    {
-                                        lbl_DIO_MDOE[Loop - 1].BackColor = Color.White;
-                                        lbl_DIO_MDOE[Loop - 1].Text = "자동";
-                                    }
-                                }
-                            }
+                            Display_Physical_Ems_DO_Test(DevSt);
                         }
-                    }
-                    break;
-
+                        break;
+                }
+            }
+            catch (Exception)
+            {
             }
         }
 
@@ -731,6 +1299,9 @@ namespace VEXI
 
         public unsafe void Display_DevSt()
         {
+            if (form_Main?.COMMDataManager == null)
+                return;
+
             if ((form_Main.COMMDataManager.DevRec.Flag_In_DevStatus) && (form_Main.COMMDataManager.CommSt != 0))
             {
                 Display_Sub_DIO();
@@ -747,13 +1318,15 @@ namespace VEXI
             Button bt = sender as Button;
             if (bt == null) return;
 
-            Do_Ctrl_Mode(Convert.ToByte(bt.Tag.ToString()));
+            byte signalId = Convert.ToByte(bt.Tag.ToString());
+            if (signalId == 0)
+                return;
+
+            Do_Ctrl_Mode(signalId);
         }
 
         private unsafe void Do_Ctrl_Mode(byte TmpSignalID)
         {
-            byte ByteIndex, BitIndex;
-
             dev_REC_DO_Test.CtrlFlag = 0x01;
             dev_REC_DO_Test.OutCtrl_ID = 0;
             dev_REC_DO_Test.OutCtrl_Value = 0;
@@ -766,86 +1339,27 @@ namespace VEXI
                 case ConstClass.TYPE_SRM:
                     fixed (VEXI_DEFS.TSRM_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.srm_REC_SRMSt)
                     {
-                        ByteIndex = (byte)((TmpSignalID - 1) / 8);
-                        BitIndex = (byte)((TmpSignalID - 1) % 8);
-
-                        if (TmpSignalID <= (ConstClass.SRM_DO_Names_1.GetLength(0) + ConstClass.SRM_DO_Names_2.GetLength(0)))
+                        if (TryGetSrmDoModeBit(DevSt, TmpSignalID, out bool manual))
                         {
-                            if (ByteIndex <= 4)
-                            {
-                                if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[ByteIndex], BitIndex))
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 0;
-                                }
-                                else
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 1;
-                                }
-                            }
-                            else
-                            {
-                                if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[ByteIndex - 5], BitIndex))
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 0;
-                                }
-                                else
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 1;
-                                }
-                            }
-
+                            dev_REC_DO_Test.OutMode_Value = manual ? (byte)0 : (byte)1;
                         }
                     }
                     break;
                 case ConstClass.TYPE_RTV:
                     fixed (VEXI_DEFS.TRTV_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.rtv_REC_RTVSt)
                     {
-                        ByteIndex = (byte)((TmpSignalID - 1) / 8);
-                        BitIndex = (byte)((TmpSignalID - 1) % 8);
-
-                        if (TmpSignalID <= (ConstClass.RTV_DO_Names_1.GetLength(0) + ConstClass.RTV_DO_Names_2.GetLength(0)))
+                        if (TryGetRtvDoModeBit(DevSt, TmpSignalID, out bool manual))
                         {
-                            if (ByteIndex <= 7)
-                            {
-                                if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_1[ByteIndex], BitIndex))
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 0;
-                                }
-                                else
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 1;
-                                }
-                            } else
-                            {
-                                if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode_2[ByteIndex-8], BitIndex))
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 0;
-                                }
-                                else
-                                {
-                                    dev_REC_DO_Test.OutMode_Value = 1;
-                                }
-                            }
-
+                            dev_REC_DO_Test.OutMode_Value = manual ? (byte)0 : (byte)1;
                         }
                     }
                     break;
                 case ConstClass.TYPE_EMS:
                     fixed (VEXI_DEFS.TEMS_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.ems_REC_EMSSt)
                     {
-                        ByteIndex = (byte)((TmpSignalID - 1) / 8);
-                        BitIndex = (byte)((TmpSignalID - 1) % 8);
-
-                        if (TmpSignalID <= ConstClass.EMS_DO_Names.GetLength(0))
+                        if (TryGetEmsDoModeBit(DevSt, TmpSignalID, out bool manual))
                         {
-                            if (Global_Class.BitStatus(DevSt->IO_Digital_OUTMode[ByteIndex], BitIndex))
-                            {
-                                dev_REC_DO_Test.OutMode_Value = 0;
-                            }
-                            else
-                            {
-                                dev_REC_DO_Test.OutMode_Value = 1;
-                            }
+                            dev_REC_DO_Test.OutMode_Value = manual ? (byte)0 : (byte)1;
                         }
                     }
                     break;
@@ -865,8 +1379,6 @@ namespace VEXI
 
         private unsafe void Do_Ctrl_St(byte TmpSignalID)
         {
-            byte ByteIndex, BitIndex;
-
             dev_REC_DO_Test.CtrlFlag = 0x02;
             dev_REC_DO_Test.OutMode_ID = 0;
             dev_REC_DO_Test.OutMode_Value = 0;
@@ -878,57 +1390,27 @@ namespace VEXI
                 case ConstClass.TYPE_SRM:
                     fixed (VEXI_DEFS.TSRM_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.srm_REC_SRMSt)
                     {
-                        ByteIndex = (byte)((TmpSignalID - 1) / 8);
-                        BitIndex = (byte)((TmpSignalID - 1) % 8);
-
-                        if (TmpSignalID <= (ConstClass.SRM_DO_Names_1.GetLength(0) + ConstClass.SRM_DO_Names_2.GetLength(0)))
+                        if (TryGetSrmDoOutputBit(DevSt, TmpSignalID, out bool on))
                         {
-                            if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                            {
-                                dev_REC_DO_Test.OutCtrl_Value = 0;
-                            }
-                            else
-                            {
-                                dev_REC_DO_Test.OutCtrl_Value = 1;
-                            }
+                            dev_REC_DO_Test.OutCtrl_Value = on ? (byte)0 : (byte)1;
                         }
                     }
                     break;
                 case ConstClass.TYPE_RTV:
                     fixed (VEXI_DEFS.TRTV_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.rtv_REC_RTVSt)
                     {
-                        ByteIndex = (byte)((TmpSignalID - 1) / 8);
-                        BitIndex = (byte)((TmpSignalID - 1) % 8);
-
-                        if (TmpSignalID <= (ConstClass.RTV_DO_Names_1.GetLength(0) + ConstClass.RTV_DO_Names_2.GetLength(0)))
+                        if (TryGetRtvDoOutputBit(DevSt, TmpSignalID, out bool on))
                         {
-                            if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                            {
-                                dev_REC_DO_Test.OutCtrl_Value = 0;
-                            }
-                            else
-                            {
-                                dev_REC_DO_Test.OutCtrl_Value = 1;
-                            }
+                            dev_REC_DO_Test.OutCtrl_Value = on ? (byte)0 : (byte)1;
                         }
                     }
                     break;
                 case ConstClass.TYPE_EMS:
                     fixed (VEXI_DEFS.TEMS_StatusRes* DevSt = &form_Main.COMMDataManager.DevRec.ems_REC_EMSSt)
                     {
-                        ByteIndex = (byte)((TmpSignalID - 1) / 8);
-                        BitIndex = (byte)((TmpSignalID - 1) % 8);
-
-                        if (TmpSignalID <= ConstClass.EMS_DO_Names.GetLength(0))
+                        if (TryGetEmsDoOutputBit(DevSt, TmpSignalID, out bool on))
                         {
-                            if (Global_Class.BitStatus(DevSt->IO_Digital_OUT[ByteIndex], BitIndex))
-                            {
-                                dev_REC_DO_Test.OutCtrl_Value = 0;
-                            }
-                            else
-                            {
-                                dev_REC_DO_Test.OutCtrl_Value = 1;
-                            }
+                            dev_REC_DO_Test.OutCtrl_Value = on ? (byte)0 : (byte)1;
                         }
                     }
                     break;
@@ -940,7 +1422,12 @@ namespace VEXI
         {
             Button bt = sender as Button;
             if (bt == null) return;
-            Do_Ctrl_St(Convert.ToByte(bt.Tag.ToString()));
+
+            byte signalId = Convert.ToByte(bt.Tag.ToString());
+            if (signalId == 0)
+                return;
+
+            Do_Ctrl_St(signalId);
         }
 
         private void button1_Click_1(object sender, EventArgs e)

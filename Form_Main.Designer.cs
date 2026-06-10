@@ -1,4 +1,4 @@
-﻿
+
 namespace VEXI
 {
     partial class Form_Main
@@ -55,6 +55,10 @@ namespace VEXI
             this.panel2 = new System.Windows.Forms.Panel();
             this.pnCommSetting = new System.Windows.Forms.Panel();
             this.pnUDPConnectType = new System.Windows.Forms.Panel();
+            this.label4 = new System.Windows.Forms.Label();
+            this.label1 = new System.Windows.Forms.Label();
+            this.btnUdpConnect = new System.Windows.Forms.Button();
+            this.txtDevIP = new System.Windows.Forms.TextBox();
             this.rb_5Connect = new System.Windows.Forms.RadioButton();
             this.rb_2Connect = new System.Windows.Forms.RadioButton();
             this.label3 = new System.Windows.Forms.Label();
@@ -71,9 +75,11 @@ namespace VEXI
             this.MenuItem_Devmonitoring_User = new System.Windows.Forms.ToolStripMenuItem();
             this.MenuItem_basicSt = new System.Windows.Forms.ToolStripMenuItem();
             this.menu_DevSt = new System.Windows.Forms.ToolStripMenuItem();
-            this.ToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.menu_AllWIndowsClose = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripMenuItem2 = new System.Windows.Forms.ToolStripMenuItem();
+            this.RTVDrive = new System.Windows.Forms.ToolStripMenuItem();
+            this.DeviceParameter = new System.Windows.Forms.ToolStripMenuItem();
+            this.FirmwareDownload = new System.Windows.Forms.ToolStripMenuItem();
+            this.menu_AllWIndowsClose = new System.Windows.Forms.ToolStripMenuItem();
             this.DPTimer = new System.Windows.Forms.Timer(this.components);
             this.Loggingtimer = new System.Windows.Forms.Timer(this.components);
             this.panel92.SuspendLayout();
@@ -111,6 +117,7 @@ namespace VEXI
             this.pictureBox1.SizeMode = System.Windows.Forms.PictureBoxSizeMode.StretchImage;
             this.pictureBox1.TabIndex = 329;
             this.pictureBox1.TabStop = false;
+            this.pictureBox1.Click += new System.EventHandler(this.pictureBox1_Click);
             // 
             // pnQuickCtrl
             // 
@@ -413,26 +420,68 @@ namespace VEXI
             this.pnCommSetting.Controls.Add(this.cbDevType);
             this.pnCommSetting.Controls.Add(this.cbDevID);
             this.pnCommSetting.Controls.Add(this.label2);
-            this.pnCommSetting.Location = new System.Drawing.Point(1, 206);
+            this.pnCommSetting.Location = new System.Drawing.Point(1, 153);
             this.pnCommSetting.Margin = new System.Windows.Forms.Padding(4);
             this.pnCommSetting.Name = "pnCommSetting";
-            this.pnCommSetting.Size = new System.Drawing.Size(305, 172);
+            this.pnCommSetting.Size = new System.Drawing.Size(317, 304);
             this.pnCommSetting.TabIndex = 33;
             // 
             // pnUDPConnectType
             // 
+            this.pnUDPConnectType.Controls.Add(this.label4);
+            this.pnUDPConnectType.Controls.Add(this.label1);
+            this.pnUDPConnectType.Controls.Add(this.btnUdpConnect);
+            this.pnUDPConnectType.Controls.Add(this.txtDevIP);
             this.pnUDPConnectType.Controls.Add(this.rb_5Connect);
             this.pnUDPConnectType.Controls.Add(this.rb_2Connect);
             this.pnUDPConnectType.Location = new System.Drawing.Point(9, 4);
             this.pnUDPConnectType.Margin = new System.Windows.Forms.Padding(4);
             this.pnUDPConnectType.Name = "pnUDPConnectType";
-            this.pnUDPConnectType.Size = new System.Drawing.Size(292, 81);
+            this.pnUDPConnectType.Size = new System.Drawing.Size(304, 224);
             this.pnUDPConnectType.TabIndex = 347;
+            // 
+            // label4
+            // 
+            this.label4.AutoSize = true;
+            this.label4.Font = new System.Drawing.Font("Arial", 9F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.label4.Location = new System.Drawing.Point(9, 154);
+            this.label4.Name = "label4";
+            this.label4.Size = new System.Drawing.Size(62, 21);
+            this.label4.TabIndex = 5;
+            this.label4.Text = "무선연결";
+            // 
+            // label1
+            // 
+            this.label1.AutoSize = true;
+            this.label1.Location = new System.Drawing.Point(7, 12);
+            this.label1.Name = "label1";
+            this.label1.Size = new System.Drawing.Size(74, 21);
+            this.label1.TabIndex = 4;
+            this.label1.Text = "UDP_IP";
+            // 
+            // btnUdpConnect
+            // 
+            this.btnUdpConnect.Location = new System.Drawing.Point(8, 71);
+            this.btnUdpConnect.Margin = new System.Windows.Forms.Padding(4);
+            this.btnUdpConnect.Name = "btnUdpConnect";
+            this.btnUdpConnect.Size = new System.Drawing.Size(173, 32);
+            this.btnUdpConnect.TabIndex = 6;
+            this.btnUdpConnect.Text = "TEST_UDP 연결";
+            this.btnUdpConnect.UseVisualStyleBackColor = true;
+            this.btnUdpConnect.Click += new System.EventHandler(this.btnUdpConnect_Click);
+            // 
+            // txtDevIP
+            // 
+            this.txtDevIP.Location = new System.Drawing.Point(6, 36);
+            this.txtDevIP.Name = "txtDevIP";
+            this.txtDevIP.Size = new System.Drawing.Size(198, 28);
+            this.txtDevIP.TabIndex = 3;
+            this.txtDevIP.Text = "192.168.100.18";
             // 
             // rb_5Connect
             // 
             this.rb_5Connect.AutoSize = true;
-            this.rb_5Connect.Location = new System.Drawing.Point(172, 31);
+            this.rb_5Connect.Location = new System.Drawing.Point(179, 181);
             this.rb_5Connect.Margin = new System.Windows.Forms.Padding(4);
             this.rb_5Connect.Name = "rb_5Connect";
             this.rb_5Connect.Size = new System.Drawing.Size(90, 25);
@@ -444,7 +493,7 @@ namespace VEXI
             // rb_2Connect
             // 
             this.rb_2Connect.AutoSize = true;
-            this.rb_2Connect.Location = new System.Drawing.Point(22, 32);
+            this.rb_2Connect.Location = new System.Drawing.Point(29, 182);
             this.rb_2Connect.Margin = new System.Windows.Forms.Padding(4);
             this.rb_2Connect.Name = "rb_2Connect";
             this.rb_2Connect.Size = new System.Drawing.Size(89, 25);
@@ -456,7 +505,7 @@ namespace VEXI
             // label3
             // 
             this.label3.Font = new System.Drawing.Font("Arial", 9F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.label3.Location = new System.Drawing.Point(175, 90);
+            this.label3.Location = new System.Drawing.Point(175, 232);
             this.label3.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.label3.Name = "label3";
             this.label3.Size = new System.Drawing.Size(102, 20);
@@ -473,7 +522,7 @@ namespace VEXI
             "RTV",
             "EMS",
             "0xFF"});
-            this.cbDevType.Location = new System.Drawing.Point(16, 114);
+            this.cbDevType.Location = new System.Drawing.Point(16, 256);
             this.cbDevType.Margin = new System.Windows.Forms.Padding(4);
             this.cbDevType.Name = "cbDevType";
             this.cbDevType.Size = new System.Drawing.Size(124, 29);
@@ -566,7 +615,7 @@ namespace VEXI
             "79",
             "80",
             "ANY"});
-            this.cbDevID.Location = new System.Drawing.Point(175, 114);
+            this.cbDevID.Location = new System.Drawing.Point(175, 256);
             this.cbDevID.Margin = new System.Windows.Forms.Padding(4);
             this.cbDevID.Name = "cbDevID";
             this.cbDevID.Size = new System.Drawing.Size(111, 29);
@@ -576,7 +625,7 @@ namespace VEXI
             // label2
             // 
             this.label2.Font = new System.Drawing.Font("Arial", 9F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.label2.Location = new System.Drawing.Point(24, 90);
+            this.label2.Location = new System.Drawing.Point(24, 232);
             this.label2.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.label2.Name = "label2";
             this.label2.Size = new System.Drawing.Size(113, 20);
@@ -598,7 +647,7 @@ namespace VEXI
             // lbl_SelectDev
             // 
             this.lbl_SelectDev.Font = new System.Drawing.Font("Arial", 9F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.lbl_SelectDev.Location = new System.Drawing.Point(6, 177);
+            this.lbl_SelectDev.Location = new System.Drawing.Point(10, 125);
             this.lbl_SelectDev.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.lbl_SelectDev.Name = "lbl_SelectDev";
             this.lbl_SelectDev.Size = new System.Drawing.Size(298, 24);
@@ -611,10 +660,10 @@ namespace VEXI
             // 
             this.lblCommStatus.BackColor = System.Drawing.Color.Gray;
             this.lblCommStatus.Font = new System.Drawing.Font("Arial", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.lblCommStatus.Location = new System.Drawing.Point(6, 140);
+            this.lblCommStatus.Location = new System.Drawing.Point(0, 87);
             this.lblCommStatus.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.lblCommStatus.Name = "lblCommStatus";
-            this.lblCommStatus.Size = new System.Drawing.Size(300, 32);
+            this.lblCommStatus.Size = new System.Drawing.Size(325, 32);
             this.lblCommStatus.TabIndex = 335;
             this.lblCommStatus.Text = "COMM OFF";
             this.lblCommStatus.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -659,8 +708,10 @@ namespace VEXI
             this.menuStrip1.ImageScalingSize = new System.Drawing.Size(24, 24);
             this.menuStrip1.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.MenuItem_Devmonitoring_User,
-            this.ToolStripMenuItem,
             this.toolStripMenuItem2,
+            this.RTVDrive,
+            this.DeviceParameter,
+            this.FirmwareDownload,
             this.menu_AllWIndowsClose});
             this.menuStrip1.Location = new System.Drawing.Point(0, 0);
             this.menuStrip1.Name = "menuStrip1";
@@ -692,12 +743,34 @@ namespace VEXI
             this.menu_DevSt.Text = "2. 장치 상태";
             this.menu_DevSt.Click += new System.EventHandler(this.menu_DevSt_Click);
             // 
-            // ToolStripMenuItem
+            // toolStripMenuItem2
             // 
-            this.ToolStripMenuItem.Name = "ToolStripMenuItem";
-            this.ToolStripMenuItem.Size = new System.Drawing.Size(163, 29);
-            this.ToolStripMenuItem.Text = "B. 장비 운전조작";
-            this.ToolStripMenuItem.Click += new System.EventHandler(this.ToolStripMenuItem_Click);
+            this.toolStripMenuItem2.Name = "toolStripMenuItem2";
+            this.toolStripMenuItem2.Size = new System.Drawing.Size(127, 29);
+            this.toolStripMenuItem2.Text = "B. 출력 시험";
+            this.toolStripMenuItem2.Click += new System.EventHandler(this.toolStripMenuItem2_Click);
+            // 
+            // RTVDrive
+            // 
+            this.RTVDrive.Name = "RTVDrive";
+            this.RTVDrive.Size = new System.Drawing.Size(163, 29);
+            this.RTVDrive.Text = "C. 장비 운전조작";
+            this.RTVDrive.Visible = false;
+            this.RTVDrive.Click += new System.EventHandler(this.ToolStripMenuItem_Click);
+            // 
+            // DeviceParameter
+            // 
+            this.DeviceParameter.Name = "DeviceParameter";
+            this.DeviceParameter.Size = new System.Drawing.Size(201, 29);
+            this.DeviceParameter.Text = "D. 디바이스 파라미터";
+            this.DeviceParameter.Visible = false;
+            // 
+            // FirmwareDownload
+            // 
+            this.FirmwareDownload.Name = "FirmwareDownload";
+            this.FirmwareDownload.Size = new System.Drawing.Size(179, 29);
+            this.FirmwareDownload.Text = "E. 펌웨어 다운로드";
+            this.FirmwareDownload.Visible = false;
             // 
             // menu_AllWIndowsClose
             // 
@@ -706,13 +779,6 @@ namespace VEXI
             this.menu_AllWIndowsClose.Text = "창 닫기";
             this.menu_AllWIndowsClose.Visible = false;
             this.menu_AllWIndowsClose.Click += new System.EventHandler(this.menu_AllWIndowsClose_Click);
-            // 
-            // toolStripMenuItem2
-            // 
-            this.toolStripMenuItem2.Name = "toolStripMenuItem2";
-            this.toolStripMenuItem2.Size = new System.Drawing.Size(127, 29);
-            this.toolStripMenuItem2.Text = "C. 출력 시험";
-            this.toolStripMenuItem2.Click += new System.EventHandler(this.toolStripMenuItem2_Click);
             // 
             // DPTimer
             // 
@@ -775,7 +841,7 @@ namespace VEXI
         private System.Windows.Forms.Label label10;
         private System.Windows.Forms.Label label7;
         private System.Windows.Forms.Label label9;
-        private System.Windows.Forms.ToolStripMenuItem ToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem RTVDrive;
         private System.Windows.Forms.ToolStripMenuItem MenuItem_Devmonitoring_User;
         private System.Windows.Forms.ToolStripMenuItem MenuItem_basicSt;
         private System.Windows.Forms.Label lblCommStatus;
@@ -803,6 +869,12 @@ namespace VEXI
         private System.Windows.Forms.Label lbl_ResponseDevFW;
         private System.Windows.Forms.Label label8;
         private System.Windows.Forms.PictureBox pictureBox1;
+        private System.Windows.Forms.ToolStripMenuItem DeviceParameter;
+        private System.Windows.Forms.ToolStripMenuItem FirmwareDownload;
+        private System.Windows.Forms.Label label1;
+        private System.Windows.Forms.TextBox txtDevIP;
+        private System.Windows.Forms.Button btnUdpConnect;
+        private System.Windows.Forms.Label label4;
     }
 }
 

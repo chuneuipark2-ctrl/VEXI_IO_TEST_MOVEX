@@ -55,7 +55,7 @@ namespace VEXI
                 form_Main = (Form_Main)this.Owner;
             }
 
-            rbBoot.Visible = form_Main.IsAdmin;
+            //rbBoot.Visible = form_Main.IsAdmin;
 
         }
 
